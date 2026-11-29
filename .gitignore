@@ -1,0 +1,5 @@
+/build/
+/macos/.build/
+*.db
+*.db-wal
+*.db-shm
