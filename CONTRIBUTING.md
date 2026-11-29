@@ -7,7 +7,7 @@ accept.
 ## Ways to help
 
 - **Report a bug.** Open an issue with the bug template. Include `rota version`,
-  your macOS version and the output of `rota feed` around the time it went wrong.
+  your OS version and the output of `rota feed` around the time it went wrong.
 - **Suggest a feature.** Open an issue with the feature template and describe the
   problem before the solution.
 - **Pick up a first issue.** See [docs/good-first-issues.md](docs/good-first-issues.md)
@@ -20,9 +20,10 @@ on the approach before you spend time on it.
 
 ## Development setup
 
-<!-- Update once the Linux port lands: Go only, no C compiler, and Linux steps. -->
-
-You need macOS 14 or later, Go 1.27 or later and the Xcode command line tools.
+You need Go 1.27 or later. No C compiler is needed, because the SQLite driver is
+pure Go. To build the macOS menu bar app you also need the Xcode command line
+tools. Rota builds and runs on macOS and Linux, and `make cross` builds Linux
+and macOS binaries from either.
 
 ```sh
 git clone https://github.com/psardana/rota.git
@@ -30,7 +31,7 @@ cd rota
 make build        # builds build/rota
 make test         # go test ./...
 make vet          # go vet ./...
-make menubar      # builds the menu bar app into build/Rota.app
+make menubar      # macOS only: builds the menu bar app into build/Rota.app
 ```
 
 To try your build without touching an installed copy, run a daemon on another
@@ -54,13 +55,14 @@ The dashboard for that daemon is at http://127.0.0.1:7421.
 
 | Path                | What lives there                                            |
 | ------------------- | ----------------------------------------------------------- |
-| `cmd/rota`          | The command line and the launchd service setup.             |
+| `cmd/rota`          | The command line, service setup and the Linux tray.        |
 | `internal/gate`     | The decision engine. Pure functions, no I/O, well tested.   |
 | `internal/server`   | The daemon: HTTP API, background loop, bookings.           |
 | `internal/store`    | SQLite storage.                                             |
-| `internal/sysinfo`  | Machine readings from macOS tools.                          |
+| `internal/sysinfo`  | Machine readings for macOS and Linux.                       |
+| `internal/enforce`  | Optional enforcer mode (pueue backend, agent hooks).        |
 | `internal/cronexpr` | Cron expression parsing.                                    |
-| `internal/notify`   | macOS notifications.                                        |
+| `internal/notify`   | Desktop notifications.                                      |
 | `web/`              | The dashboard (plain HTML, CSS and JavaScript, embedded).   |
 | `macos/`            | The SwiftUI menu bar app.                                   |
 

@@ -1,7 +1,7 @@
 <h1 align="center">Rota</h1>
 
 <p align="center">
-  <strong>Whose turn is it on your Mac?</strong><br>
+  <strong>Whose turn is it on your machine?</strong><br>
   A local gatekeeper that lets coding agents and scripts share one machine
   without fighting over CPU, memory and GPU, and without taking it over when you need it.
 </p>
@@ -80,15 +80,15 @@ An answer takes into account:
 
 - **Triggers.** A job can run at a time (`--at`), on a schedule
   (`--cron "0 2 * * *"`), only inside a window (`--window 22:00-06:00@mon,tue`),
-  or only once the Mac has been idle for a while (`--idle 10m`). With no trigger
+  or only once the machine has been idle for a while (`--idle 10m`). With no trigger
   it is due as soon as it is announced.
 - **Priority.** `low`, `normal`, `high` or `urgent`. When a higher job has waited
   too long (10 minutes by default), lower running jobs are asked to wrap up.
 - **Resources.** Each job estimates its cores, memory, GPU share and run time.
-  Rota counts both what jobs declared and what the Mac is really using, and keeps
+  Rota counts both what jobs declared and what the machine is really using, and keeps
   the total under your limit (85% of the CPU and all but 4 GB of memory by
   default).
-- **Your blocked time.** The Mac is open to jobs around the clock until you
+- **Your blocked time.** The machine is open to jobs around the clock until you
   block time. A job that would run into your time waits until after it.
 
 ## Install
@@ -108,6 +108,8 @@ make install
 1. Builds `rota` into `~/.local/bin`.
 2. Registers the daemon with launchd, so it runs in the background and starts at login.
 3. Puts the menu bar app in `~/Applications` and opens it.
+
+On Linux it sets up a systemd user service and a tray icon instead; see [Linux](#linux).
 
 Then open the dashboard:
 
@@ -170,7 +172,7 @@ before ad-hoc work of the same priority, and ad-hoc jobs are marked *Unplanned*.
 ```sh
 rota status                          # load right now and what runs next
 rota ls                              # every job and its answer
-rota block add --for 2h              # keep the Mac to yourself for two hours
+rota block add --for 2h              # keep the machine to yourself for two hours
 rota block add --from "tue 09:00" --to 12:00 --label "Deep work" --weekly
 rota usage set codex 81 --resets 02:10
 rota priority ID urgent
@@ -236,40 +238,46 @@ The dashboard has Light, System and Dark themes.
 ```text
  agents and scripts          you
    rota add / wait /         dashboard (127.0.0.1:7420)
-   checkin / done            menu bar app, rota CLI
+   checkin / done            menu bar or tray, rota CLI
           \                    /
            v                  v
-       +-------------------------+       sysctl, ps,
-       |       rota daemon       | <---- vm_stat, ioreg
-       |  HTTP API (local only)  |       (machine readings)
+       +-------------------------+       macOS tools or /proc
+       |       rota daemon       | <---- (machine readings)
+       |  HTTP API (local only)  |
        |  gate: the planner      |
-       +-------------------------+ ----> osascript
-                   |                     (notifications)
+       +-------------------------+ ----> desktop notifications
+                   |
                    v
                  SQLite
-   ~/Library/Application Support/Rota
+      (one file in your user data folder)
 ```
 
 | Path                | What lives there                                                      |
 | ------------------- | --------------------------------------------------------------------- |
-| `cmd/rota`          | The `rota` command and the launchd service setup.                     |
+| `cmd/rota`          | The `rota` command, the launchd and systemd service setup, and the Linux tray. |
 | `internal/gate`     | The decision engine. It plans the coming hours and answers each job. Pure Go, no I/O. |
 | `internal/server`   | The daemon: HTTP API, background loop and booking logic.             |
 | `internal/store`    | SQLite storage for jobs, blocked time, readings and the feed.        |
-| `internal/sysinfo`  | CPU, memory and GPU readings from macOS tools.                        |
+| `internal/sysinfo`  | CPU, memory, GPU and idle readings, for macOS and Linux.              |
+| `internal/enforce`  | Optional enforcer mode: the pueue backend and agent session hooks.    |
+| `internal/platform` | Where Rota keeps its files on each operating system.                  |
 | `internal/cronexpr` | A small cron expression parser.                                       |
-| `internal/notify`   | macOS notifications.                                                  |
+| `internal/notify`   | Desktop notifications on macOS and Linux.                             |
 | `web/`              | The dashboard: plain HTML, CSS and JavaScript, built into the binary. |
 | `macos/`            | The SwiftUI menu bar app.                                             |
+| `linux/`            | Desktop launcher files for Linux.                                     |
 
 ### Built on
 
 - Go's standard library for the daemon, the API and the command line.
-- [SQLite](https://sqlite.org) through [`mattn/go-sqlite3`](https://github.com/mattn/go-sqlite3).
-- launchd to keep the daemon running.
-- macOS's own tools for readings (`sysctl`, `ps`, `vm_stat`, `ioreg`) and
-  `osascript` for notifications.
-- SwiftUI for the menu bar app.
+- [SQLite](https://sqlite.org) through the pure-Go driver
+  [`modernc.org/sqlite`](https://pkg.go.dev/modernc.org/sqlite), so no C compiler is needed.
+- launchd on macOS and a systemd user service on Linux to keep the daemon running.
+- The system's own tools for readings: `sysctl`, `ps`, `vm_stat` and `ioreg` on
+  macOS, `/proc` on Linux.
+- SwiftUI for the macOS menu bar app and [`fyne.io/systray`](https://github.com/fyne-io/systray)
+  for the Linux tray.
+- [pueue](https://github.com/Nukesor/pueue), only if you opt in to enforcer mode.
 
 ### Security
 
