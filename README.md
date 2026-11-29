@@ -11,6 +11,7 @@
   <img alt="Linux in progress" src="https://img.shields.io/badge/Linux-in%20progress-orange">
   <img alt="Go 1.27" src="https://img.shields.io/badge/Go-1.27-00ADD8">
   <img alt="SQLite" src="https://img.shields.io/badge/storage-SQLite-003B57">
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
   <img alt="Runs locally" src="https://img.shields.io/badge/runs-100%25%20local-2ea44f">
 </p>
 
@@ -281,3 +282,7 @@ Contributions are welcome, from a typo fix to a new platform. Start with
 [CONTRIBUTING.md](CONTRIBUTING.md), and look at
 [good first issues](docs/good-first-issues.md) if you want somewhere easy to
 begin. Please follow the [code of conduct](CODE_OF_CONDUCT.md).
+
+## License
+
+Rota is released under the [MIT License](LICENSE).
