@@ -33,6 +33,8 @@ type Service struct {
 	warnedRisk   map[int64]string
 	toldAdvice   map[int64]string
 	blockStarted map[string]bool
+
+	enf enforcer // enforcer mode; off until SetEnforcer is called
 }
 
 // New makes a service over a store.
@@ -232,7 +234,7 @@ func validate(j *model.Job) error {
 			return fmt.Errorf("unknown trigger %q", t.Kind)
 		}
 	}
-	return nil
+	return checkEnforced(j)
 }
 
 // Ask asks for a go. A go marks the job as running.
@@ -305,6 +307,10 @@ func (s *Service) checkinLocked(j model.Job) (Answer, error) {
 func (s *Service) Finish(id int64, result, note string) (Answer, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.finishLocked(id, result, note)
+}
+
+func (s *Service) finishLocked(id int64, result, note string) (Answer, error) {
 	j, err := s.st.Job(id)
 	if err != nil {
 		return Answer{}, err
@@ -365,6 +371,7 @@ func (s *Service) Cancel(id int64) (model.Job, error) {
 		return j, nil
 	}
 	j.State, j.FinishedAt = model.StateCancelled, s.now()
+	s.enforceCancelLocked(&j)
 	if err := s.st.SaveJob(j); err != nil {
 		return j, err
 	}
@@ -725,7 +732,9 @@ func (s *Service) Tick() {
 		m.CPUUsed = 0.6*s.machine.CPUUsed + 0.4*m.CPUUsed
 	}
 	s.machine = m
+	s.enforceSyncLocked()
 	s.noticeLocked()
+	s.enforceActLocked()
 }
 
 func (s *Service) noticeLocked() {

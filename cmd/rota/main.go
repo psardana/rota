@@ -2,7 +2,8 @@
 //
 // Agents and scripts announce a job, ask whether they may start, check in
 // while running, and say when they are done. Rota answers; it never starts,
-// pauses or stops anything itself.
+// pauses or stops anything itself, except commands that opt in to enforcer
+// mode (rota run --enforce), which it runs through pueue.
 package main
 
 import (
@@ -23,6 +24,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/psardana/rota/internal/enforce"
 	"github.com/psardana/rota/internal/gate"
 	"github.com/psardana/rota/internal/model"
 	"github.com/psardana/rota/internal/server"
@@ -128,12 +130,24 @@ func main() {
 		code = cmdPriority(args)
 	case "open":
 		code = cmdOpen()
+	case "run":
+		code = cmdRun(args)
+	case "logs", "log":
+		code = cmdLogs(args)
+	case "enforce":
+		code = cmdEnforce(args)
+	case "shim":
+		code = cmdShim(args)
+	case "hook":
+		code = cmdHook(args)
+	case "hooks":
+		code = cmdHooks(args)
 	case "service":
 		code = cmdService(args)
 	case "version", "--version", "-v":
 		fmt.Println("rota", version)
 	case "help", "--help", "-h":
-		fmt.Print(usage)
+		fmt.Print(usage + "\n" + enforceUsage)
 	default:
 		fmt.Fprintf(os.Stderr, "rota: unknown command %q\n\n%s", cmd, usage)
 		code = exitUsage
@@ -165,7 +179,9 @@ func cmdDaemon(args []string) int {
 	defer st.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := server.Serve(ctx, server.New(st), web.Files(), *port); err != nil {
+	svc := server.New(st)
+	svc.SetEnforcer(&enforce.Pueue{}, dataDir()) // reports itself unavailable until pueue is installed
+	if err := server.Serve(ctx, svc, web.Files(), *port); err != nil {
 		return die(err)
 	}
 	return 0

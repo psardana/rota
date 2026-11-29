@@ -150,6 +150,7 @@ func Handler(s *Service, web fs.FS, port int) http.Handler {
 		}
 		reply(w, set, s.SaveSettings(set))
 	})
+	enforceRoutes(mux, s)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, errors.New("no such endpoint"))
 	})
