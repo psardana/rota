@@ -97,7 +97,17 @@ func (a res) sub(b res) res { return res{a.cpu - b.cpu, a.ram - b.ram, a.gpu - b
 func (a res) fits(b res) bool {
 	return b.cpu <= a.cpu+1e-9 && b.ram <= a.ram+1e-9 && b.gpu <= a.gpu+1e-9
 }
-func need(j *model.Job) res { return res{j.CPU, j.RAMGB, j.GPU} }
+func need(j *model.Job) res {
+	if frozen(j) { // its memory is still held; only its cores come back on resume
+		return res{j.CPU, 0, 0}
+	}
+	return res{j.CPU, j.RAMGB, j.GPU}
+}
+
+// frozen reports whether the job was stopped by the enforcer and still holds its memory.
+func frozen(j *model.Job) bool {
+	return j.State == model.StatePaused && j.Enforce != nil && j.Enforce.Frozen
+}
 func (a res) String() string {
 	return fmt.Sprintf("%.1f cores, %.0f GB, GPU %.0f%%", a.cpu, a.ram, a.gpu)
 }
@@ -163,11 +173,20 @@ func Plan(st State) Result {
 		out.Runs = append(out.Runs, Run{JobID: j.ID, Start: j.StartedAt, End: end, Running: true})
 	}
 
+	// Frozen jobs keep their memory until they resume and finish.
+	held := res{}
+	for _, j := range jobs {
+		if frozen(j) {
+			held = held.add(res{0, j.RAMGB, j.GPU})
+		}
+	}
+	declared = declared.add(held)
+
 	// What other programs use right now: measured load beyond what running jobs declared.
 	external := clampPos(res{m.CPUUsed, m.RAMUsedGB, m.GPUPct}.sub(declared))
 	taken := declared.add(external)
-	// Assume other programs keep using what they use now.
-	avail := clampPos(total.sub(external))
+	// Assume other programs keep using what they use now, and frozen jobs keep their memory.
+	avail := clampPos(total.sub(external).sub(held))
 	out.Capacity.CPUTaken, out.Capacity.RAMTaken, out.Capacity.GPUTaken = taken.cpu, taken.ram, taken.gpu
 
 	// Simulate forward.

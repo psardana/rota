@@ -125,6 +125,8 @@ type Job struct {
 	PausedAt    time.Time `json:"pausedAt,omitempty"`
 	Runs        int       `json:"runs"`
 	LastResult  string    `json:"lastResult,omitempty"` // ok, failed, paused, lost
+
+	Enforce *Enforcement `json:"enforce,omitempty"` // set when Rota really controls the job
 }
 
 // Repeats reports whether the job comes back after it finishes.
@@ -241,6 +243,7 @@ type Settings struct {
 	PreemptWaitMin int                `json:"preemptWaitMin"` // how long the higher job waits before that
 	Notify         bool               `json:"notify"`         // macOS notifications
 	LimitWindows   map[string]float64 `json:"limitWindows"`   // hours in each tool's usage window
+	Enforce        EnforceSettings    `json:"enforce"`        // enforcer mode
 }
 
 // DefaultSettings are used until the person changes them.
@@ -250,6 +253,7 @@ func DefaultSettings() Settings {
 		CheckinMin: 5, LostAfterMin: 20, WrapUpMin: 15,
 		Preempt: true, PreemptWaitMin: 10, Notify: true,
 		LimitWindows: map[string]float64{"claude": 5, "codex": 5, "opencode": 5, "gemini": 24},
+		Enforce:      DefaultEnforceSettings(),
 	}
 }
 
