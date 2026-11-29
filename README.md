@@ -1,124 +1,283 @@
-# Rota
+<h1 align="center">Rota</h1>
 
-Rota decides whose turn it is on one Mac. Several coding agents and scripts
-can share the machine's CPU, memory and GPU without tripping over each other,
-and without taking it over when you want it for yourself.
+<p align="center">
+  <strong>Whose turn is it on your Mac?</strong><br>
+  A local gatekeeper that lets coding agents and scripts share one machine
+  without fighting over CPU, memory and GPU, and without taking it over when you need it.
+</p>
 
-Rota is a gatekeeper. It never starts, pauses or stops a process. Agents
-announce a job, ask Rota whether they may start, check in while they run,
-and say when they are done. Rota answers with one of these:
+<p align="center">
+  <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-black">
+  <img alt="Linux in progress" src="https://img.shields.io/badge/Linux-in%20progress-orange">
+  <img alt="Go 1.27" src="https://img.shields.io/badge/Go-1.27-00ADD8">
+  <img alt="SQLite" src="https://img.shields.io/badge/storage-SQLite-003B57">
+  <img alt="Runs locally" src="https://img.shields.io/badge/runs-100%25%20local-2ea44f">
+</p>
 
-| Answer | Exit code | What the agent does |
-| --- | --- | --- |
-| go | 0 | start now |
-| wait until 23:10 | 75 | ask again later (`rota wait` does this for you) |
-| continue | 0 | keep going |
-| wrap up by 13:45 | 10 | stop at a safe point by then, then `rota done ID --paused` |
-| pause | 11 | stop at the next safe point, then `rota done ID --paused` |
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/load-dark.png">
+    <img alt="The Rota dashboard: a CPU forecast for the next 16 hours, with each job as a coloured band kept under the limit line" src="docs/images/load-light.png" width="860">
+  </picture>
+</p>
 
-## What goes into an answer
+---
 
-- **Triggers.** A job can say when it may run: once at a time (`--at`), on a
-  cron schedule (`--cron "0 2 * * *"`), only inside a window
-  (`--window 22:00-06:00`, optionally `@mon,tue`), or only once the Mac has
-  been idle for a while (`--idle 10m`). With no `--at` or `--cron` it is due
-  as soon as it is announced.
-- **Priority.** low, normal, high or urgent. A higher job always goes first.
-  A lower job can slip in ahead only if it will be finished before the higher
-  one could start anyway. When a higher job has waited too long (10 minutes
-  by default), lower running jobs are asked to wrap up.
-- **Resources.** Each job estimates its cores, memory and GPU share, plus its
-  run time. Rota counts what running jobs declared and what the Mac is
-  actually using, and keeps the total under the share you allow (85% of the
-  CPU, everything but 4 GB of memory by default).
-- **Your time.** The Mac is available to jobs around the clock until you block
-  time, in the dashboard, the menu bar or with `rota block add`. A job that
-  would run into your time waits until after it. Running jobs are asked to wrap
-  up before it starts, or to pause if it has already started. When you block
-  time, Rota tells you which jobs moved and to when.
-- **Usage limits.** Jobs can estimate how much of a tool's usage limit they
-  will spend (`--usage codex:25`). Rota adds the estimates up against the
-  level you last recorded and warns about jobs that may run out. This is only
-  ever a warning; it never holds a job back.
+## Why Rota
 
-## Booking the week ahead
+You run Claude Code in one repo, Codex in another, a nightly test suite and a
+video render. Each one assumes it has the whole machine. They start at the same
+time, the fans spin up, everything slows down, and the end-to-end tests time out
+in the middle of your video call.
 
-Each project books the work it already knows about for at least the coming
-week, so there are fewer surprises. A booking is a job with a time or a
-schedule:
+Rota gives the machine a schedule:
 
-```sh
-rota book --project mobile-app --name "e2e suite" --at "wed 23:00" --est 1h --cpu 4
-rota book --project web-app --name "nightly e2e" --cron "0 2 * * *" --est 40m --cpu 5
+- **Agents ask before they start.** Rota answers *go* or *wait until 23:10*.
+- **Your time wins.** Block an hour and running jobs are asked to wrap up first.
+- **Higher priority goes first**, and lower jobs slip in only where they fit.
+- **Projects book known work a week ahead**, so there are fewer surprises.
+- **Usage limits are tracked.** Rota warns when a job may run out of a tool's
+  quota. It warns only and never holds a job back.
+
+By default Rota is a **gatekeeper, not a runner**. It never starts, pauses or
+kills a process. Each agent runs its own job and checks in. That keeps Rota
+small, and it works with any tool that can run a shell command. If you want Rota
+to hold jobs to the plan itself, an optional
+[enforcer mode](#enforcer-mode-optional) is on the way.
+
+**Platforms:** macOS today. [Linux](#linux) is in progress.
+
+## How it works
+
+```mermaid
+sequenceDiagram
+    participant A as Agent or script
+    participant R as Rota daemon
+    A->>R: rota add (name, priority, cores, RAM, estimate)
+    R-->>A: job id
+    A->>R: rota wait ID
+    R-->>A: go
+    loop every few minutes
+        A->>R: rota checkin ID
+        R-->>A: continue / wrap up by 13:45 / pause
+    end
+    A->>R: rota done ID
 ```
 
-If the slot is taken, Rota books the nearest free one and says so. At the
-booked time, the agent asks as usual (`rota wait ID`). Booked work goes before
-ad-hoc work of the same priority. Ad-hoc jobs (`rota add`) still go through the
-gatekeeper and are marked "Unplanned" everywhere. The Week view shows every
-project's next 7 days, and flags projects with nothing booked
-(`rota project add NAME` registers a project before it books anything).
-Your blocked time still wins: a booking it covers moves to the next free slot,
-and you are told where it went. `rota week` prints the same plan.
+Every answer is also an exit code, so a shell script can act on it without
+parsing output:
 
-## For agents
+| Answer             | Exit code | What the agent does                                  |
+| ------------------ | :-------: | ---------------------------------------------------- |
+| `go`               |    `0`    | Start now.                                           |
+| `wait until 23:10` |   `75`    | Ask again later. `rota wait` does this for you.      |
+| `continue`         |    `0`    | Keep going.                                          |
+| `wrap up by 13:45` |   `10`    | Stop at a safe point by then, then `rota done ID --paused`. |
+| `pause`            |   `11`    | Stop at the next safe point, then `rota done ID --paused`.  |
 
-```sh
-id=$(rota add --name "api-server: refactor sync engine" --tool claude \
-      --dir ~/Developer/api-server --priority high \
-      --cpu 3 --ram 6 --est 90m --usage claude:20)
+An answer takes into account:
 
-rota wait "$id"          # returns when it's this job's turn
-
-# … work, and every few minutes:
-rota checkin "$id"
-case $? in
-  10|11) # save state, stop cleanly, ask again later
-         rota done "$id" --paused; exit 0 ;;
-esac
-
-rota done "$id"          # or: rota done "$id" --failed --note "tests red"
-```
-
-`rota ask ID` answers once instead of waiting. Add `--json` to any of these
-for machine-readable output. A running job that stops checking in for 20
-minutes (and is past its estimate) is marked lost, and its share is released.
-
-Tools Rota knows by name are `claude`, `codex`, `opencode`, `gemini` and
-`script`; any other name works too.
-
-## For you
-
-- Dashboard: http://127.0.0.1:7420 (`rota open`). Load, Jobs, My time,
-  Activity and Settings. Light by default, with System and Dark.
-- Menu bar: load at a glance, what runs next, warnings, "Block next hour".
-- Notifications: macOS notifications and the Activity feed in the dashboard.
-- Command line: `rota status`, `rota ls`, `rota feed`, `rota block add --for 2h`,
-  `rota usage set codex 81 --resets 02:10`, `rota priority ID high`.
+- **Triggers.** A job can run at a time (`--at`), on a schedule
+  (`--cron "0 2 * * *"`), only inside a window (`--window 22:00-06:00@mon,tue`),
+  or only once the Mac has been idle for a while (`--idle 10m`). With no trigger
+  it is due as soon as it is announced.
+- **Priority.** `low`, `normal`, `high` or `urgent`. When a higher job has waited
+  too long (10 minutes by default), lower running jobs are asked to wrap up.
+- **Resources.** Each job estimates its cores, memory, GPU share and run time.
+  Rota counts both what jobs declared and what the Mac is really using, and keeps
+  the total under your limit (85% of the CPU and all but 4 GB of memory by
+  default).
+- **Your blocked time.** The Mac is open to jobs around the clock until you
+  block time. A job that would run into your time waits until after it.
 
 ## Install
 
-Needs Go and the Xcode command line tools.
+<!-- Install steps will be updated once the Linux port and the pure-Go SQLite
+     driver land: the prerequisites then become Go only, with no C compiler. -->
+
+You need macOS 14 or later, Go 1.27 or later and the Xcode command line tools.
 
 ```sh
+git clone https://github.com/psardana/rota.git
+cd rota
 make install
 ```
 
-That builds `rota` into `~/.local/bin`, registers it with launchd so it runs in
-the background and starts at login, and puts the menu bar app in
-`~/Applications`. `make uninstall` removes all three. Data stays in
+`make install` does three things:
+
+1. Builds `rota` into `~/.local/bin`.
+2. Registers the daemon with launchd, so it runs in the background and starts at login.
+3. Puts the menu bar app in `~/Applications` and opens it.
+
+Then open the dashboard:
+
+```sh
+rota open        # http://127.0.0.1:7420
+```
+
+To remove everything, run `make uninstall`. Your data stays in
 `~/Library/Application Support/Rota`.
 
-## What it's built on
+## Quick start
+
+### For agents and scripts
+
+Wrap any heavy job in four calls:
+
+```sh
+id=$(rota add --name "refactor checkout flow" --project web-app \
+      --tool codex --priority high --cpu 3 --ram 6 --est 90m --usage codex:20)
+
+rota wait "$id"                  # blocks until it is this job's turn
+
+# ... do the work, and every few minutes:
+rota checkin "$id"
+case $? in
+  10|11) rota done "$id" --paused; exit 0 ;;   # wrap up or pause: stop cleanly
+esac
+
+rota done "$id"                  # or: rota done "$id" --failed --note "tests red"
+```
+
+`rota ask ID` answers once instead of waiting. Add `--json` to `add`, `ask` and
+`checkin` for machine-readable output. A job that stops checking in for 20
+minutes after its estimate has passed is marked lost, and its share is released.
+
+Rota knows the tools `claude` (Claude Code), `codex`, `opencode`, `gemini` and
+`script` by name. Any other name works too.
+
+To have an agent use Rota on its own, add a line like this to the project's
+agent instructions:
+
+> Before running tests, builds or anything else heavy, announce it with `rota add`,
+> wait for a go with `rota wait`, check in with `rota checkin`, and finish with `rota done`.
+
+### Booking the week ahead
+
+Known work gets booked at least a week ahead:
+
+```sh
+rota book --project web-app    --name "e2e suite"   --at "wed 23:00"       --est 1h  --cpu 4
+rota book --project api-server --name "nightly e2e" --cron "0 2 * * *"     --est 40m --cpu 5
+rota week                                          # every project's next 7 days
+```
+
+If a slot is taken, Rota books the nearest free one and says so. Booked work goes
+before ad-hoc work of the same priority, and ad-hoc jobs are marked *Unplanned*.
+
+### For you
+
+```sh
+rota status                          # load right now and what runs next
+rota ls                              # every job and its answer
+rota block add --for 2h              # keep the Mac to yourself for two hours
+rota block add --from "tue 09:00" --to 12:00 --label "Deep work" --weekly
+rota usage set codex 81 --resets 02:10
+rota priority ID urgent
+rota feed                            # what Rota decided, and why
+```
+
+`rota help` lists every command and option.
+
+## Linux
+
+<!-- Placeholder: the Linux port adds this section (systemd user service,
+     Linux readings and notifications, and a tray app via `rota tray`). -->
+
+Linux support is in progress. This section will cover installing Rota as a
+systemd user service and the `rota tray` app.
+
+## Enforcer mode (optional)
+
+<!-- Placeholder: the enforcer work adds this section. -->
+
+Enforcer mode is in progress. This section will explain how to opt in with
+`--enforce` and how agent hooks route heavy commands through Rota.
+
+## Screenshots
+
+| Week plan | Menu bar |
+| --- | --- |
+| <img alt="The Week view: every project's bookings for the next seven days, with blocked time hatched" src="docs/images/week-light.png" width="560"> | <img alt="The menu bar app: load, warnings, what runs next and a Block next hour button" src="docs/images/menubar-light.png" width="260"> |
+
+| Jobs | My time |
+| --- | --- |
+| <img alt="The Jobs view: each job with its trigger, needs, priority and answer" src="docs/images/jobs-light.png" width="420"> | <img alt="The My time view: blocked time on a calendar" src="docs/images/mytime-light.png" width="420"> |
+
+The dashboard has Light, System and Dark themes.
+
+## Architecture
+
+```text
+ agents and scripts          you
+   rota add / wait /         dashboard (127.0.0.1:7420)
+   checkin / done            menu bar app, rota CLI
+          \                    /
+           v                  v
+       +-------------------------+       sysctl, ps,
+       |       rota daemon       | <---- vm_stat, ioreg
+       |  HTTP API (local only)  |       (machine readings)
+       |  gate: the planner      |
+       +-------------------------+ ----> osascript
+                   |                     (notifications)
+                   v
+                 SQLite
+   ~/Library/Application Support/Rota
+```
+
+| Path                | What lives there                                                      |
+| ------------------- | --------------------------------------------------------------------- |
+| `cmd/rota`          | The `rota` command and the launchd service setup.                     |
+| `internal/gate`     | The decision engine. It plans the coming hours and answers each job. Pure Go, no I/O. |
+| `internal/server`   | The daemon: HTTP API, background loop and booking logic.             |
+| `internal/store`    | SQLite storage for jobs, blocked time, readings and the feed.        |
+| `internal/sysinfo`  | CPU, memory and GPU readings from macOS tools.                        |
+| `internal/cronexpr` | A small cron expression parser.                                       |
+| `internal/notify`   | macOS notifications.                                                  |
+| `web/`              | The dashboard: plain HTML, CSS and JavaScript, built into the binary. |
+| `macos/`            | The SwiftUI menu bar app.                                             |
+
+### Built on
 
 - Go's standard library for the daemon, the API and the command line.
-- SQLite, through `github.com/mattn/go-sqlite3`, for jobs, blocked time,
-  readings and the feed.
+- [SQLite](https://sqlite.org) through [`mattn/go-sqlite3`](https://github.com/mattn/go-sqlite3).
 - launchd to keep the daemon running.
-- macOS's own tools for machine readings (`sysctl`, `ps`, `vm_stat`, `ioreg`)
-  and `osascript` for notifications.
+- macOS's own tools for readings (`sysctl`, `ps`, `vm_stat`, `ioreg`) and
+  `osascript` for notifications.
 - SwiftUI for the menu bar app.
 
-The dashboard is plain HTML, CSS and JavaScript, built into the binary.
-Rota only listens on 127.0.0.1, answers only requests addressed to this Mac,
-and refuses changes that come from other web pages.
+### Security
+
+Rota listens only on `127.0.0.1`, answers only requests addressed to this Mac,
+and refuses changes that come from other web pages. Nothing leaves your machine.
+
+## Roadmap
+
+**In progress**
+
+- **Linux.** A systemd user service, Linux machine readings and notifications,
+  and a tray app (`rota tray`). Rota also moves to a pure-Go SQLite driver, so
+  building it needs Go only, with no C compiler.
+- **Enforcer mode (optional).** Gatekeeper mode stays the default. Plain commands
+  can opt in with `--enforce` and run through [pueue](https://github.com/Nukesor/pueue),
+  so Rota can pause, resume or stop them itself. pueue is a separate install that
+  Rota never does for you. Live agent sessions get hooks, starting with Claude
+  Code, that route their heavy commands through Rota, plus a cooperative wrap-up
+  and resume around your blocked time.
+
+**Next**
+
+- **A dedicated job machine.** Run Rota on an always-on Mac mini that does the
+  heavy work while your laptop stays free.
+- **Easier install.** Prebuilt releases and a Homebrew formula.
+- **More agent hooks** beyond the first one.
+- **GPU readings on NVIDIA and AMD**, and **Windows** support.
+
+Ideas and opinions are welcome in [issues](../../issues).
+
+## Contributing
+
+Contributions are welcome, from a typo fix to a new platform. Start with
+[CONTRIBUTING.md](CONTRIBUTING.md), and look at
+[good first issues](docs/good-first-issues.md) if you want somewhere easy to
+begin. Please follow the [code of conduct](CODE_OF_CONDUCT.md).
