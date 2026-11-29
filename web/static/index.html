@@ -1,1 +1,213 @@
-<!doctype html><title>Rota</title>
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rota</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+<script src="theme.js"></script>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <a class="brand" href="#load" aria-label="Rota, load">
+      <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><rect x="2" y="12" width="4" height="8" rx="1" class="b1"></rect><rect x="9" y="7" width="4" height="13" rx="1" class="b2"></rect><rect x="16" y="3" width="4" height="17" rx="1" class="b3"></rect></svg>
+      <span>Rota</span>
+    </a>
+    <nav class="tabs" aria-label="Views">
+      <a href="#load" data-view="load">Load</a>
+      <a href="#week" data-view="week">Week <span class="badge" id="week-badge" hidden></span></a>
+      <a href="#jobs" data-view="jobs">Jobs</a>
+      <a href="#time" data-view="time">My time</a>
+      <a href="#activity" data-view="activity">Activity <span class="badge" id="unread" hidden></span></a>
+      <a href="#settings" data-view="settings">Settings</a>
+    </nav>
+    <span class="grow"></span>
+    <div class="seg" role="radiogroup" aria-label="Theme" id="theme">
+      <button type="button" role="radio" data-theme="light">Light</button>
+      <button type="button" role="radio" data-theme="system">System</button>
+      <button type="button" role="radio" data-theme="dark">Dark</button>
+    </div>
+    <a class="btn primary" href="#time">Block my time</a>
+  </header>
+
+  <div id="down" class="notice warn" hidden>Rota's background service isn't answering. Start it with <code>rota service install</code>.</div>
+  <div id="affected" class="notice warn" hidden></div>
+
+  <main>
+    <section data-panel="load">
+      <div class="split">
+        <section class="card chart-card" id="load-card">
+          <div class="idle" id="load-idle" hidden>
+            <svg class="idle-mark" width="56" height="48" viewBox="0 0 56 48" aria-hidden="true"><rect x="4" y="28" width="10" height="16" rx="3"></rect><rect x="23" y="18" width="10" height="26" rx="3"></rect><rect x="42" y="8" width="10" height="36" rx="3"></rect></svg>
+            <h2>Nothing running or waiting</h2>
+            <p class="muted">The Mac is all yours right now. When a project books work or an agent asks for a turn, it shows up here with its start time.</p>
+            <dl class="idle-how">
+              <dt>Book a project's week</dt><dd><code>rota book --name "…" --at "tue 22:00" --est 2h</code></dd>
+              <dt>Announce a one-off job</dt><dd><code>rota add --name "…" --est 45m</code>, then <code>rota wait ID</code></dd>
+            </dl>
+          </div>
+          <div class="card-head" data-busy>
+            <h1>CPU, next 16 hours</h1>
+            <span class="muted">Each band is a job. Rota keeps the stack under the line.</span>
+          </div>
+          <div class="chart" id="chart" data-busy>
+            <div class="axis" aria-hidden="true"><span class="ax-top">100%</span><span class="ax-mid">50%</span><span class="ax-bot">0</span></div>
+            <div class="plot" id="plot" role="img" aria-label="Planned CPU use over the next 16 hours"></div>
+            <div></div>
+            <div class="hours" id="hours" aria-hidden="true"></div>
+          </div>
+          <div class="strips" data-busy>
+            <span class="strip-label">RAM</span><div class="strip" id="strip-ram" role="img" aria-label="Planned memory use"></div>
+            <span class="strip-label">GPU</span><div class="strip" id="strip-gpu" role="img" aria-label="Planned GPU use"></div>
+          </div>
+        </section>
+        <aside class="side">
+          <section class="card">
+            <h2>Right now</h2>
+            <div class="now-grid">
+              <div><div class="big" id="now-cpu">–</div><div class="muted small">CPU</div></div>
+              <div><div class="big" id="now-ram">–</div><div class="muted small" id="now-ram-of">memory</div></div>
+              <div><div class="big" id="now-gpu">–</div><div class="muted small">GPU</div></div>
+            </div>
+            <p class="muted small" id="machine-name"></p>
+          </section>
+          <section class="card" id="limits-card">
+            <h2>Usage limits</h2>
+            <div id="limits" class="limits"></div>
+            <p class="small warn-text" id="limit-note" hidden></p>
+            <p class="small muted" id="limit-empty">No usage estimates yet. Jobs can declare them with <code>--usage codex:25</code>, and you can record a tool's current level under Settings.</p>
+          </section>
+        </aside>
+      </div>
+      <section class="card table-card" id="jobs-active-card">
+        <div id="jobs-active" class="jobs"></div>
+      </section>
+    </section>
+
+    <section data-panel="week" hidden>
+      <div class="split">
+        <section class="card chart-card">
+          <div class="idle" id="week-idle" hidden>
+            <svg class="idle-mark" width="56" height="48" viewBox="0 0 56 48" aria-hidden="true"><rect x="4" y="28" width="10" height="16" rx="3"></rect><rect x="23" y="18" width="10" height="26" rx="3"></rect><rect x="42" y="8" width="10" height="36" rx="3"></rect></svg>
+            <h2>No week plans yet</h2>
+            <p class="muted">Each project books the work it already knows about for the coming week, and it appears here as a calendar. Your own blocked time shows here too.</p>
+            <dl class="idle-how">
+              <dt>Book a project's week</dt><dd><code>rota book --name "…" --at "tue 22:00" --est 2h</code></dd>
+              <dt>Announce a one-off job</dt><dd><code>rota add --name "…" --est 45m</code>, then <code>rota wait ID</code></dd>
+            </dl>
+          </div>
+          <div class="card-head" data-week-busy>
+            <h1 id="week-title">Next 7 days</h1>
+            <span class="muted" id="week-sub"></span>
+            <span class="grow"></span>
+            <div class="seg" role="radiogroup" aria-label="Which week" id="week-pick">
+              <button type="button" role="radio" data-week="0" aria-checked="true">From today</button>
+              <button type="button" role="radio" data-week="1" aria-checked="false">Week after</button>
+            </div>
+            <div class="seg" role="radiogroup" aria-label="Layout" id="week-layout">
+              <button type="button" role="radio" data-layout="calendar" aria-checked="true">Calendar</button>
+              <button type="button" role="radio" data-layout="lanes" aria-checked="false">By project</button>
+            </div>
+          </div>
+          <div class="cal" id="cal" data-week-busy></div>
+          <div class="week" id="week"></div>
+        </section>
+        <aside class="side" id="projects-side">
+          <section class="card">
+            <h2>Projects</h2>
+            <div id="projects" class="projects"></div>
+          </section>
+        </aside>
+      </div>
+    </section>
+
+    <section data-panel="jobs" hidden>
+      <section class="card table-card">
+        <div class="card-head pad"><h1>Jobs</h1><span class="muted">Announced, running and finished in the last 7 days</span></div>
+        <div id="jobs-all" class="jobs"></div>
+        <p class="empty" id="jobs-all-empty" hidden>No jobs in the last 7 days.</p>
+      </section>
+    </section>
+
+    <section data-panel="time" hidden>
+      <div class="split">
+        <section class="card">
+          <h1>Block my time</h1>
+          <p class="muted">The Mac is available to jobs around the clock unless you keep time here. Jobs that would run into it wait until after, and running jobs are asked to wrap up or pause at their next check-in.</p>
+          <form id="block-form" class="form">
+            <div class="quick">
+              <button type="button" class="btn" data-quick="1h">Next hour</button>
+              <button type="button" class="btn" data-quick="2h">Next 2 hours</button>
+              <button type="button" class="btn" data-quick="tonight">Until tomorrow 08:00</button>
+            </div>
+            <label>From <input type="datetime-local" name="from" required></label>
+            <label>To <input type="datetime-local" name="to" required></label>
+            <label>What it's for <input type="text" name="label" maxlength="80" placeholder="Optional, e.g. pairing call"></label>
+            <label class="check"><input type="checkbox" name="weekly"> Repeat every week</label>
+            <div><button class="btn primary" type="submit">Block this time</button></div>
+            <div id="block-result" class="result" role="status"></div>
+          </form>
+        </section>
+        <aside class="side">
+          <section class="card">
+            <h2>Blocked time</h2>
+            <div id="blocks"></div>
+          </section>
+        </aside>
+      </div>
+    </section>
+
+    <section data-panel="activity" hidden>
+      <section class="card">
+        <div class="card-head"><h1>Activity</h1><button class="btn" id="mark-read" type="button">Mark all read</button></div>
+        <ol class="feed" id="feed"></ol>
+      </section>
+    </section>
+
+    <section data-panel="settings" hidden>
+      <div class="split">
+        <section class="card">
+          <h1>How Rota decides</h1>
+          <form id="settings-form" class="form">
+            <label>Share of the CPU jobs may count on (%) <input type="number" name="cpuShare" min="5" max="100" step="5"></label>
+            <label>Memory always kept for you (GB) <input type="number" name="ramReserveGB" min="0" step="1"></label>
+            <label>Share of the GPU jobs may count on (%) <input type="number" name="gpuShare" min="0" max="100" step="5"></label>
+            <label>Running jobs check in every (minutes) <input type="number" name="checkinMin" min="1" step="1"></label>
+            <label>Release a job's share after silence of (minutes) <input type="number" name="lostAfterMin" min="1" step="1"></label>
+            <label>Notice before your time or a higher-priority job (minutes) <input type="number" name="wrapUpMin" min="0" step="1"></label>
+            <label class="check"><input type="checkbox" name="preempt"> Ask lower-priority running jobs to wrap up when a higher one has waited</label>
+            <label>…after it has waited (minutes) <input type="number" name="preemptWaitMin" min="0" step="1"></label>
+            <label class="check"><input type="checkbox" name="notify"> macOS notifications</label>
+            <div><button class="btn primary" type="submit">Save settings</button></div>
+            <div id="settings-result" class="result" role="status"></div>
+          </form>
+        </section>
+        <aside class="side">
+          <section class="card">
+            <h2>Record a usage level</h2>
+            <p class="muted small">Rota can't read your plans' limits. When you check one, note it here so warnings start from the real level.</p>
+            <form id="usage-form" class="form">
+              <label>Tool
+                <select name="tool">
+                  <option value="claude">Claude Code</option>
+                  <option value="codex">Codex</option>
+                  <option value="opencode">OpenCode</option>
+                  <option value="gemini">Gemini CLI</option>
+                </select>
+              </label>
+              <label>Used (%) <input type="number" name="pct" min="0" max="100" step="1" required></label>
+              <label>Resets at <input type="datetime-local" name="resets"></label>
+              <div><button class="btn primary" type="submit">Save level</button></div>
+              <div id="usage-result" class="result" role="status"></div>
+            </form>
+          </section>
+        </aside>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
