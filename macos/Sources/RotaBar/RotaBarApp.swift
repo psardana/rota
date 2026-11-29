@@ -10,18 +10,24 @@ struct RotaBarApp: App {
         MenuBarExtra {
             PopoverView()
                 .environmentObject(store)
-                .preferredColorScheme(scheme)
+                .onAppear { Theme.apply(theme) }
+                .onChange(of: theme) { _, t in Theme.apply(t) }
         } label: {
             Image(nsImage: store.icon)
         }
         .menuBarExtraStyle(.window)
     }
 
-    private var scheme: ColorScheme? {
+}
+
+/// The menu bar window ignores SwiftUI's preferred colour scheme, so the theme
+/// is set on the app's appearance instead: light, dark, or nil to follow macOS.
+enum Theme {
+    static func apply(_ theme: String) {
         switch theme {
-        case "dark": return .dark
-        case "system": return nil
-        default: return .light
+        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        case "system": NSApp.appearance = nil
+        default: NSApp.appearance = NSAppearance(named: .aqua)
         }
     }
 }
@@ -36,6 +42,7 @@ final class Store: ObservableObject {
     private var timer: Timer?
 
     init() {
+        Task { @MainActor in Theme.apply(UserDefaults.standard.string(forKey: "theme") ?? "light") }
         Task { await refresh() }
         timer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             Task { await self?.refresh() }

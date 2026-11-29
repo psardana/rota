@@ -10,6 +10,8 @@ enum Entry {
         if let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count {
             let out = URL(fileURLWithPath: args[i + 1])
             let dark = args.count > i + 2 && args[i + 2] == "dark"
+            // Show the matching choice selected in the theme switch.
+            UserDefaults.standard.set(dark ? "dark" : "light", forKey: "theme")
             Task { @MainActor in
                 let store = Store()
                 await store.refresh()
