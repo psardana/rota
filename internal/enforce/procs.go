@@ -10,7 +10,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -128,7 +127,7 @@ func Terminate(ps []Proc, agent int) []string {
 		if p.PID == agent || p.PID <= 1 {
 			continue
 		}
-		if err := syscall.Kill(p.PID, syscall.SIGTERM); err == nil {
+		if err := sigterm(p.PID); err == nil {
 			names = append(names, fmt.Sprintf("%s (%d)", filepath.Base(p.Comm), p.PID))
 		}
 	}
@@ -140,8 +139,7 @@ func Alive(pid int) bool {
 	if pid <= 0 {
 		return false
 	}
-	err := syscall.Kill(pid, 0)
-	return err == nil || err == syscall.EPERM
+	return alive(pid)
 }
 
 // AgentPID walks up from the hook's parent to the agent process whose
@@ -179,7 +177,7 @@ func WritePID(dataDir string, jobID int64) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return err
 	}
-	pgid, _ := syscall.Getpgid(os.Getpid())
+	pgid := processGroup()
 	return os.WriteFile(p, []byte(fmt.Sprintf("%d %d\n", os.Getpid(), pgid)), 0o600)
 }
 

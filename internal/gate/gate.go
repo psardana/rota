@@ -13,6 +13,7 @@ import (
 
 	"github.com/psardana/rota/internal/cronexpr"
 	"github.com/psardana/rota/internal/model"
+	"github.com/psardana/rota/internal/platform"
 )
 
 // Verdicts.
@@ -397,16 +398,19 @@ func eligible(j *model.Job, t, now time.Time, blocks []model.Interval, m model.M
 			}
 		case model.TriggerIdle:
 			need := time.Duration(tr.IdleMin) * time.Minute
+			if m.IdleUnknown {
+				return due, false, "waits for idle time, which this desktop does not report"
+			}
 			if t.Equal(now) {
 				if time.Duration(m.IdleSec*float64(time.Second)) < need {
-					return due, false, fmt.Sprintf("waits until the Mac has been idle %d min", tr.IdleMin)
+					return due, false, fmt.Sprintf("waits until %s has been idle %d min", platform.The(), tr.IdleMin)
 				}
 			} else {
 				// The future is unknown: assume idle once nothing else is planned
 				// and enough time has passed to reach the threshold.
 				left := need - time.Duration(m.IdleSec*float64(time.Second))
 				if !quiet || t.Sub(now) < left {
-					return due, false, fmt.Sprintf("waits until the Mac has been idle %d min", tr.IdleMin)
+					return due, false, fmt.Sprintf("waits until %s has been idle %d min", platform.The(), tr.IdleMin)
 				}
 			}
 		}

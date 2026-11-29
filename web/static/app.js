@@ -105,7 +105,11 @@ async function refresh() {
   }
 }
 
+// What to call this computer: "Mac" on macOS, "computer" elsewhere.
+function noun(s) { return (s && s.noun) || 'Mac'; }
+
 function render() {
+  document.querySelectorAll('.noun').forEach((el) => { el.textContent = noun(state); });
   const s = state;
   const jobs = new Map(s.jobs.map((j) => [j.id, j]));
   renderAffected(s);
@@ -512,7 +516,7 @@ function renderWeek(s, jobs) {
 function renderBlocks(s) {
   const box = $('#blocks');
   if (!s.blocks.length) {
-    box.replaceChildren(h('p', { class: 'muted small' }, 'None. Jobs may use the Mac around the clock.'));
+    box.replaceChildren(h('p', { class: 'muted small' }, 'None. Jobs may use the ' + noun(s) + ' around the clock.'));
     return;
   }
   box.replaceChildren(...s.blocks.map((b) => h('div', { class: 'block-row' },

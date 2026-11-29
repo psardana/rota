@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/psardana/rota/internal/model"
+	"github.com/psardana/rota/internal/platform"
 	"github.com/psardana/rota/internal/store"
 )
 
@@ -165,7 +166,7 @@ func guard(next http.Handler, port int) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !hosts[r.Host] {
-			http.Error(w, "Rota only answers on this Mac", http.StatusForbidden)
+			http.Error(w, "Rota only answers on this "+platform.Noun(), http.StatusForbidden)
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {

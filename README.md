@@ -8,7 +8,7 @@
 
 <p align="center">
   <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-black">
-  <img alt="Linux in progress" src="https://img.shields.io/badge/Linux-in%20progress-orange">
+  <img alt="Linux" src="https://img.shields.io/badge/Linux-systemd-black">
   <img alt="Go 1.27" src="https://img.shields.io/badge/Go-1.27-00ADD8">
   <img alt="SQLite" src="https://img.shields.io/badge/storage-SQLite-003B57">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
@@ -46,7 +46,7 @@ small, and it works with any tool that can run a shell command. If you want Rota
 to hold jobs to the plan itself, an optional
 [enforcer mode](#enforcer-mode-optional) is on the way.
 
-**Platforms:** macOS today. [Linux](#linux) is in progress.
+**Platforms:** macOS and [Linux](#linux).
 
 ## How it works
 
@@ -93,10 +93,9 @@ An answer takes into account:
 
 ## Install
 
-<!-- Install steps will be updated once the Linux port and the pure-Go SQLite
-     driver land: the prerequisites then become Go only, with no C compiler. -->
-
-You need macOS 14 or later, Go 1.27 or later and the Xcode command line tools.
+You need Go 1.27 or later. No C compiler is needed: the SQLite driver is pure Go.
+On macOS you also need macOS 14 or later and the Xcode command line tools for the
+menu bar app. On Linux, see [Linux](#linux).
 
 ```sh
 git clone https://github.com/psardana/rota.git
@@ -182,11 +181,36 @@ rota feed                            # what Rota decided, and why
 
 ## Linux
 
-<!-- Placeholder: the Linux port adds this section (systemd user service,
-     Linux readings and notifications, and a tray app via `rota tray`). -->
+Rota runs on Linux with systemd (Ubuntu, Debian, Fedora, Arch and most others).
 
-Linux support is in progress. This section will cover installing Rota as a
-systemd user service and the `rota tray` app.
+```sh
+make install
+```
+
+That builds `rota` into `~/.local/bin`, installs a systemd user service
+(`~/.config/systemd/user/rota.service`) that starts at login, adds a "Rota"
+launcher that opens the dashboard, and starts the tray icon now and at login.
+To keep Rota running from boot on a machine nobody logs in to, run
+`loginctl enable-linger` once.
+
+What Rota reads on Linux:
+
+| | Source |
+|---|---|
+| CPU | `/proc/stat` |
+| Memory | `/proc/meminfo` (total minus available) |
+| GPU | `nvidia-smi` on NVIDIA, `gpu_busy_percent` on AMD; other GPUs are not measured |
+| Idle time | GNOME's idle monitor, the freedesktop ScreenSaver service (KDE and others), or `xprintidle`. A machine with no desktop session counts as idle. If the desktop reports none of these, jobs that wait for idle time keep waiting and say why. |
+| Notifications | the desktop's notification service over D-Bus (`gdbus`, or `notify-send`) |
+
+The tray icon (`rota tray`) needs a panel that shows StatusNotifierItem icons:
+KDE, Ubuntu, XFCE and Cinnamon do out of the box; stock GNOME needs the
+AppIndicator extension. `rota tray --panel light` draws dark bars for a light panel.
+
+Files live in `~/.local/share/rota` (database) and `~/.local/state/rota` (log).
+
+GPU readings have been tested against sample output only. If you run Rota on
+an NVIDIA or AMD machine, please report what `rota status` shows.
 
 ## Enforcer mode (optional)
 
@@ -249,16 +273,13 @@ The dashboard has Light, System and Dark themes.
 
 ### Security
 
-Rota listens only on `127.0.0.1`, answers only requests addressed to this Mac,
+Rota listens only on `127.0.0.1`, answers only requests addressed to this machine,
 and refuses changes that come from other web pages. Nothing leaves your machine.
 
 ## Roadmap
 
 **In progress**
 
-- **Linux.** A systemd user service, Linux machine readings and notifications,
-  and a tray app (`rota tray`). Rota also moves to a pure-Go SQLite driver, so
-  building it needs Go only, with no C compiler.
 - **Enforcer mode (optional).** Gatekeeper mode stays the default. Plain commands
   can opt in with `--enforce` and run through [pueue](https://github.com/Nukesor/pueue),
   so Rota can pause, resume or stop them itself. pueue is a separate install that
@@ -272,7 +293,7 @@ and refuses changes that come from other web pages. Nothing leaves your machine.
   heavy work while your laptop stays free.
 - **Easier install.** Prebuilt releases and a Homebrew formula.
 - **More agent hooks** beyond the first one.
-- **GPU readings on NVIDIA and AMD**, and **Windows** support.
+- **GPU readings confirmed on real NVIDIA and AMD machines**, and **Windows** support.
 
 Ideas and opinions are welcome in [issues](../../issues).
 

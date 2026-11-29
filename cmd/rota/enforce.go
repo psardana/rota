@@ -21,6 +21,7 @@ import (
 
 	"github.com/psardana/rota/internal/enforce"
 	"github.com/psardana/rota/internal/model"
+	"github.com/psardana/rota/internal/platform"
 	"github.com/psardana/rota/internal/server"
 )
 
@@ -60,7 +61,7 @@ func cmdRun(args []string) int {
 	gpu := fs.Float64("gpu", 0, "percent of the GPU")
 	est := fs.String("est", "", "expected run time, e.g. 45m")
 	at := fs.String("at", "", "start no earlier than this time")
-	idle := fs.String("idle", "", "only when the Mac has been idle this long")
+	idle := fs.String("idle", "", "only when "+platform.The()+" has been idle this long")
 	parent := fs.Int64("parent", 0, "the session job that runs this command")
 	detach := fs.Bool("detach", false, "queue it and return at once")
 	followFor := fs.Duration("follow-for", 0, "show output for at most this long, then hand back (0 = until it ends)")

@@ -42,7 +42,7 @@
           <div class="idle" id="load-idle" hidden>
             <svg class="idle-mark" width="56" height="48" viewBox="0 0 56 48" aria-hidden="true"><rect x="4" y="28" width="10" height="16" rx="3"></rect><rect x="23" y="18" width="10" height="26" rx="3"></rect><rect x="42" y="8" width="10" height="36" rx="3"></rect></svg>
             <h2>Nothing running or waiting</h2>
-            <p class="muted">The Mac is all yours right now. When a project books work or an agent asks for a turn, it shows up here with its start time.</p>
+            <p class="muted">The <span class="noun">Mac</span> is all yours right now. When a project books work or an agent asks for a turn, it shows up here with its start time.</p>
             <dl class="idle-how">
               <dt>Book a project's week</dt><dd><code>rota book --name "…" --at "tue 22:00" --est 2h</code></dd>
               <dt>Announce a one-off job</dt><dd><code>rota add --name "…" --est 45m</code>, then <code>rota wait ID</code></dd>
@@ -135,7 +135,7 @@
       <div class="split">
         <section class="card">
           <h1>Block my time</h1>
-          <p class="muted">The Mac is available to jobs around the clock unless you keep time here. Jobs that would run into it wait until after, and running jobs are asked to wrap up or pause at their next check-in.</p>
+          <p class="muted">The <span class="noun">Mac</span> is available to jobs around the clock unless you keep time here. Jobs that would run into it wait until after, and running jobs are asked to wrap up or pause at their next check-in.</p>
           <form id="block-form" class="form">
             <div class="quick">
               <button type="button" class="btn" data-quick="1h">Next hour</button>
@@ -179,7 +179,7 @@
             <label>Notice before your time or a higher-priority job (minutes) <input type="number" name="wrapUpMin" min="0" step="1"></label>
             <label class="check"><input type="checkbox" name="preempt"> Ask lower-priority running jobs to wrap up when a higher one has waited</label>
             <label>…after it has waited (minutes) <input type="number" name="preemptWaitMin" min="0" step="1"></label>
-            <label class="check"><input type="checkbox" name="notify"> macOS notifications</label>
+            <label class="check"><input type="checkbox" name="notify"> Desktop notifications</label>
             <div><button class="btn primary" type="submit">Save settings</button></div>
             <div id="settings-result" class="result" role="status"></div>
           </form>

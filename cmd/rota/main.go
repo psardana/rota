@@ -27,6 +27,7 @@ import (
 	"github.com/psardana/rota/internal/enforce"
 	"github.com/psardana/rota/internal/gate"
 	"github.com/psardana/rota/internal/model"
+	"github.com/psardana/rota/internal/platform"
 	"github.com/psardana/rota/internal/server"
 	"github.com/psardana/rota/internal/store"
 	"github.com/psardana/rota/web"
@@ -47,7 +48,7 @@ const (
 	defaultCheck = 5 * time.Minute
 )
 
-const usage = `Rota decides when jobs may use this Mac. It never runs them.
+var usage = `Rota decides when jobs may use this ` + platform.Noun() + `. It never runs them.
 
 Agents and scripts:
   rota add  --name NAME [options]     announce a job; prints its id
@@ -80,6 +81,7 @@ You:
 The daemon:
   rota daemon [--port 7420] [--db PATH]
   rota service install | uninstall | status
+  rota tray                           Linux: the tray icon (macOS has the menu bar app)
 
 TIME is 14:30 (next time it comes round), "tue 22:00", "tomorrow 09:00",
 "2026-12-01 09:00", or +2h.
@@ -144,6 +146,8 @@ func main() {
 		code = cmdHooks(args)
 	case "service":
 		code = cmdService(args)
+	case "tray":
+		code = cmdTray(args)
 	case "version", "--version", "-v":
 		fmt.Println("rota", version)
 	case "help", "--help", "-h":
@@ -157,10 +161,7 @@ func main() {
 
 // ---- daemon ----
 
-func dataDir() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, "Library", "Application Support", "Rota")
-}
+func dataDir() string { return platform.DataDir() }
 
 func cmdDaemon(args []string) int {
 	fs := flag.NewFlagSet("daemon", flag.ContinueOnError)
@@ -381,7 +382,7 @@ func cmdAdd(args []string, book bool) int {
 	gpu := fs.Float64("gpu", 0, "percent of the GPU")
 	est := fs.String("est", "", "expected run time, e.g. 45m or 2h")
 	at := fs.String("at", "", "start no earlier than this time")
-	idle := fs.String("idle", "", "only when the Mac has been idle this long, e.g. 10m")
+	idle := fs.String("idle", "", "only when "+platform.The()+" has been idle this long, e.g. 10m")
 	ask := fs.Bool("ask", false, "also ask for a go")
 	asJSON := fs.Bool("json", false, "print JSON")
 	var crons, windows, usages multi
@@ -796,7 +797,7 @@ func cmdBlock(args []string) int {
 			return die(err)
 		}
 		if len(s.Blocks) == 0 {
-			fmt.Println("No blocked time. Jobs may use the Mac around the clock.")
+			fmt.Println("No blocked time. Jobs may use " + platform.The() + " around the clock.")
 		}
 		for _, b := range s.Blocks {
 			w := ""
@@ -902,7 +903,7 @@ func cmdUsage(args []string) int {
 }
 
 func cmdOpen() int {
-	if err := runQuiet("/usr/bin/open", baseURL()); err != nil {
+	if err := openURL(baseURL()); err != nil {
 		return die(err)
 	}
 	return 0

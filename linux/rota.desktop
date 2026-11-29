@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Rota
+Comment=Decides when jobs may use this computer
+Exec=rota open
+Icon=utilities-system-monitor
+Terminal=false
+Categories=Utility;Monitor;

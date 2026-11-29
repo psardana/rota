@@ -140,6 +140,17 @@ func TestIdle(t *testing.T) {
 	}
 }
 
+func TestIdleUnknown(t *testing.T) {
+	j := job(1, "scan", model.Low, 1, 30)
+	j.Triggers = []model.Trigger{{Kind: model.TriggerIdle, IdleMin: 10}}
+	m := machine()
+	m.IdleSec, m.IdleUnknown = 7200, true
+	r := Plan(State{Now: t0, Jobs: []model.Job{j}, Machine: m, Settings: settings()})
+	if r.Decisions[1].Verdict != Wait {
+		t.Fatalf("idle time unknown must wait: %+v", r.Decisions[1])
+	}
+}
+
 func TestPreemptAsksLowerToWrapUp(t *testing.T) {
 	low := job(1, "low", model.Low, 8, 240)
 	low.State = model.StateRunning

@@ -221,14 +221,15 @@ type Event struct {
 
 // Machine is a reading of the computer Rota guards.
 type Machine struct {
-	At        time.Time `json:"at"`
-	Model     string    `json:"model"`
-	Cores     int       `json:"cores"`
-	RAMGB     float64   `json:"ramGB"`
-	CPUUsed   float64   `json:"cpuUsed"`   // cores busy, all processes
-	RAMUsedGB float64   `json:"ramUsedGB"` // app + wired + compressed memory
-	GPUPct    float64   `json:"gpuPct"`
-	IdleSec   float64   `json:"idleSec"` // seconds since the last keyboard or mouse input
+	At          time.Time `json:"at"`
+	Model       string    `json:"model"`
+	Cores       int       `json:"cores"`
+	RAMGB       float64   `json:"ramGB"`
+	CPUUsed     float64   `json:"cpuUsed"`   // cores busy, all processes
+	RAMUsedGB   float64   `json:"ramUsedGB"` // memory in use (macOS: app + wired + compressed; Linux: total - available)
+	GPUPct      float64   `json:"gpuPct"`
+	IdleSec     float64   `json:"idleSec"`               // seconds since the last keyboard or mouse input
+	IdleUnknown bool      `json:"idleUnknown,omitempty"` // this desktop does not report idle time
 }
 
 // Settings are the person's choices for how Rota decides.
@@ -241,7 +242,7 @@ type Settings struct {
 	WrapUpMin      int                `json:"wrapUpMin"`      // notice given before a block or a waiting higher-priority job
 	Preempt        bool               `json:"preempt"`        // ask lower-priority running jobs to wrap up for a waiting higher one
 	PreemptWaitMin int                `json:"preemptWaitMin"` // how long the higher job waits before that
-	Notify         bool               `json:"notify"`         // macOS notifications
+	Notify         bool               `json:"notify"`         // desktop notifications
 	LimitWindows   map[string]float64 `json:"limitWindows"`   // hours in each tool's usage window
 	Enforce        EnforceSettings    `json:"enforce"`        // enforcer mode
 }

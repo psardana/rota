@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Rota tray icon
+Comment=Shows Rota's load and plan in the panel
+Exec=rota tray
+Icon=utilities-system-monitor
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

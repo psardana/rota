@@ -1,23 +1,11 @@
-// Package notify posts macOS notifications.
+// Package notify posts desktop notifications. Failures are ignored: the
+// in-app feed always has the same text.
 package notify
 
-import (
-	"context"
-	"os/exec"
-	"strings"
-	"time"
-)
+import "strings"
 
-// Mac shows a notification in Notification Center. Failures are ignored:
-// the in-app feed always has the same text.
-func Mac(title, text string) {
-	script := `on run argv
-display notification (item 2 of argv) with title (item 1 of argv)
-end run`
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	_ = exec.CommandContext(ctx, "/usr/bin/osascript", "-e", script, clean(title), clean(text)).Run()
-}
+// Send shows a notification the way this operating system does.
+func Send(title, text string) { send(clean(title), clean(text)) }
 
 func clean(s string) string {
 	s = strings.ReplaceAll(s, "\n", " ")

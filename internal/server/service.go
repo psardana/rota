@@ -15,6 +15,7 @@ import (
 	"github.com/psardana/rota/internal/gate"
 	"github.com/psardana/rota/internal/model"
 	"github.com/psardana/rota/internal/notify"
+	"github.com/psardana/rota/internal/platform"
 	"github.com/psardana/rota/internal/store"
 	"github.com/psardana/rota/internal/sysinfo"
 )
@@ -39,7 +40,7 @@ type Service struct {
 
 // New makes a service over a store.
 func New(st *store.Store) *Service {
-	s := &Service{st: st, notify: notify.Mac, now: time.Now,
+	s := &Service{st: st, notify: notify.Send, now: time.Now,
 		warnedRisk: map[int64]string{}, toldAdvice: map[int64]string{}, blockStarted: map[string]bool{}}
 	s.static = sysinfo.Static()
 	s.machine = s.static
@@ -620,6 +621,7 @@ type Snapshot struct {
 	Events   []model.Event        `json:"events"`
 	Unread   int                  `json:"unread"`
 	Settings model.Settings       `json:"settings"`
+	Noun     string               `json:"noun"` // what to call this computer: "Mac" or "computer"
 	Affected []Affected           `json:"affected"`
 }
 
@@ -649,7 +651,7 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	events, _ := s.st.Events(60, 0)
 	set, _ := s.st.Settings()
 	projects, _ := s.st.Projects()
-	snap := Snapshot{Now: r.Now, Machine: s.machine, Jobs: all, Plan: r, Blocks: blocks, Usage: usage, Events: events, Settings: set}
+	snap := Snapshot{Now: r.Now, Noun: platform.Noun(), Machine: s.machine, Jobs: all, Plan: r, Blocks: blocks, Usage: usage, Events: events, Settings: set}
 	snap.Projects = weekOf(r, all, projects)
 	fillEmpty(&snap)
 	for _, e := range events {
