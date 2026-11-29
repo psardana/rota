@@ -159,6 +159,7 @@ func (s *Service) keepLog(j *model.Job) {
 	if os.MkdirAll(dir, 0o700) != nil {
 		return
 	}
+	_ = os.Remove(enforce.PIDFile(s.enf.dataDir, j.ID)) // the run is over
 	p := filepath.Join(dir, fmt.Sprintf("%d-%d.log", j.ID, max(j.Runs, 1)))
 	if os.WriteFile(p, b, 0o600) == nil {
 		j.Enforce.Log = p

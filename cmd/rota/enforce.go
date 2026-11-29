@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/psardana/rota/internal/enforce"
+	"github.com/psardana/rota/internal/gate"
 	"github.com/psardana/rota/internal/model"
 	"github.com/psardana/rota/internal/platform"
 	"github.com/psardana/rota/internal/server"
@@ -194,6 +195,9 @@ func follow(id int64, limit time.Duration, sayState bool) int {
 				say = "waiting: " + sayDecision(a.Decision)
 			case model.StatePaused:
 				say = "paused by Rota: " + sayDecision(a.Decision)
+				if a.Decision.Verdict == gate.Go {
+					say = "resuming"
+				}
 			}
 			if sayState && say != lastSay && j.State != model.StateRunning {
 				fmt.Fprintf(os.Stderr, "rota: job %d %s\n", id, say)

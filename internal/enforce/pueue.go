@@ -110,6 +110,12 @@ func (p *Pueue) Kill(id int64, signal string) error {
 		signal = "SIGTERM"
 	}
 	_, err := p.run(nil, "kill", "--signal", signal, idArg(id))
+	if err != nil && !errors.Is(err, ErrMissing) {
+		// A task that never started cannot be killed, only removed.
+		if _, rerr := p.run(nil, "remove", idArg(id)); rerr == nil {
+			return nil
+		}
+	}
 	return err
 }
 
@@ -148,12 +154,14 @@ func (p *Pueue) Log(id int64) ([]byte, error) {
 	var logs map[string]struct {
 		Output string `json:"output"`
 	}
-	if json.Unmarshal(out, &logs) == nil {
-		if l, ok := logs[idArg(id)]; ok {
-			return []byte(l.Output), nil
-		}
+	if err := json.Unmarshal(out, &logs); err != nil {
+		return nil, fmt.Errorf("pueue log: %s", strings.TrimSpace(string(out)))
 	}
-	return out, nil
+	l, ok := logs[idArg(id)]
+	if !ok {
+		return nil, fmt.Errorf("pueue has no log for task %d", id)
+	}
+	return []byte(l.Output), nil
 }
 
 // ParseStatus reads the JSON that `pueue status --json` prints. It accepts
