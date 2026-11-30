@@ -1,0 +1,46 @@
+name: Bug report
+description: Something in Rota doesn't work the way it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for taking the time to report a bug. Please fill in as much as you can.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, and what did Rota do?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The `rota` commands you ran, if any.
+      render: shell
+  - type: textarea
+    id: feed
+    attributes:
+      label: Output of `rota feed`
+      description: The lines around the time it went wrong.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Rota version
+      description: Output of `rota version`.
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: Operating system and hardware
+      placeholder: e.g. macOS 15.2 on Apple M1 Pro, or Ubuntu 24.04 with an NVIDIA RTX 4070
+    validations:
+      required: true
