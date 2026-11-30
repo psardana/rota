@@ -48,6 +48,12 @@ to hold jobs to the plan itself, an optional
 
 **Platforms:** macOS and [Linux](#linux).
 
+### See it in action
+
+<p align="center">
+  <img alt="Blocking the next two hours in the Rota dashboard: running jobs are asked to pause, waiting jobs move to after the block, and the week view shows the new plan" src="docs/images/rota-demo.gif" width="860">
+</p>
+
 ## How it works
 
 ```mermaid
