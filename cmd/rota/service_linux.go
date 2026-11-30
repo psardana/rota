@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -41,7 +42,6 @@ func systemctl(args ...string) error {
 func installService(bin string, port int) error {
 	unit := fmt.Sprintf(`[Unit]
 Description=Rota, decides when jobs may use this computer
-After=default.target
 
 [Service]
 ExecStart=%s daemon --port %d
@@ -74,8 +74,16 @@ WantedBy=default.target
 		return err
 	}
 	fmt.Printf("Rota runs in the background now and starts at login.\nDashboard: http://127.0.0.1:%d\nLog: %s\n", port, logPath())
-	fmt.Println("To run it from boot, before anyone logs in: loginctl enable-linger")
+	if !lingering() {
+		fmt.Println("To run it from boot, before anyone logs in: loginctl enable-linger")
+	}
 	return nil
+}
+
+// lingering says whether systemd already starts this user's services at boot.
+func lingering() bool {
+	out, err := exec.Command("loginctl", "show-user", strconv.Itoa(os.Getuid()), "-p", "Linger", "--value").Output()
+	return err == nil && strings.TrimSpace(string(out)) == "yes"
 }
 
 func removeService() error {
