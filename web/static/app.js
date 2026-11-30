@@ -128,7 +128,9 @@ function render() {
   renderWeek(s, jobs);
   renderBlocks(s);
   renderFeed(s);
+  renderEnforce(s);
   if (!settingsFilled) fillSettings(s.settings);
+  if (!enforceFilled) fillEnforce(s.settings);
   if ((location.hash || '#load') === '#activity' && s.unread) markRead();
 }
 
@@ -265,6 +267,41 @@ function needsText(j) {
 }
 
 function answer(j, d, now) {
+  const e = j.enforce;
+  if (e && j.kind === 'session') {
+    const sub = [];
+    if (j.state === 'running') sub.push('Never frozen');
+    const routed = (state.jobs || []).filter((c) => c.enforce && c.enforce.parentJob === j.id).length;
+    if (routed) sub.push(routed + (routed === 1 ? ' heavy command' : ' heavy commands') + ' sent through Rota');
+    if (e.stopped) sub.push('backstop stopped ' + e.stopped + (e.stopped === 1 ? ' process' : ' processes'));
+    if (j.state === 'paused' && e.resumePending) {
+      const until = d && !isZero(d.until) ? ' after ' + when(d.until, now) : ' when there is room';
+      return ['Wrapped up for your time', ['resumes' + until].concat(sub).join(' · ')];
+    }
+    if (j.state === 'running' && d && (d.verdict === 'wrapup' || d.verdict === 'pause')) {
+      const head = d.verdict === 'pause' ? 'Asked to stop now' : 'Asked to wrap up by ' + when(d.until, now);
+      return [head, sub.join(' · ') || d.reason, true];
+    }
+    if (j.state === 'running') return ['Working', ['since ' + hm(D(j.startedAt))].concat(sub).join(' · ')];
+  }
+  if (e && e.backend && j.kind !== 'session') {
+    if (j.state === 'paused' && e.frozen) {
+      return ['Paused by Rota at ' + hm(D(j.pausedAt)), 'Holds ' + (+j.ramGB.toFixed(1)) + ' GB while paused · resumes when there is room'];
+    }
+    if (j.state === 'running') {
+      const mins = Math.max(0, Math.round((D(now) - D(j.startedAt)) / 60000));
+      if (e.escapes) return ['Running for ' + mins + ' min', e.escapes + ': pause and stop would miss it', true];
+      if (d && d.verdict === 'pause') return ['Running for ' + mins + ' min', 'Rota pauses it now: ' + d.reason, true];
+      if (d && d.verdict === 'wrapup') return ['Running for ' + mins + ' min', 'Rota pauses it at ' + when(d.until, now) + ': ' + d.reason, true];
+      const end = new Date(D(j.startedAt).getTime() + (j.estMin || 30) * 60000);
+      return ['Running for ' + mins + ' min', 'Expected done ' + when(end.toISOString(), now)];
+    }
+    if (j.state === 'waiting' && d && d.verdict === 'go') return ['Starting', 'held in ' + e.backend + ' until Rota starts it'];
+    if (j.state === 'done' || j.state === 'failed') {
+      const ex = e.exit != null ? 'exit ' + e.exit : '';
+      return [j.state === 'done' ? 'Finished' : 'Failed', [ex, isZero(j.finishedAt) ? '' : ago(j.finishedAt)].filter(Boolean).join(' · '), j.state === 'failed'];
+    }
+  }
   switch (j.state) {
     case 'running':
       if (!d) return ['Running', ''];
@@ -301,8 +338,9 @@ function renderJobs(el, s, list) {
       h('span', { class: 'name' },
         h('div', { title: j.name }, j.name),
         h('div', { class: 'sub', title: j.detail || j.dir },
-          (j.project ? j.project + ', ' : '') + toolName(j.tool),
-          j.planned ? h('span', { class: 'tag' }, 'Booked') : h('span', { class: 'tag adhoc' }, 'Unplanned'))),
+          parentOf(j) ? 'from ' + parentOf(j).name : (j.project ? j.project + ', ' : '') + toolName(j.tool),
+          enforceTags(j),
+          j.enforce && !j.planned ? null : (j.planned ? h('span', { class: 'tag' }, 'Booked') : h('span', { class: 'tag adhoc' }, 'Unplanned')))),
       h('span', { class: 'muted' }, triggersText(j)),
       h('span', { class: 'muted' }, needsText(j)),
       prio,
@@ -310,13 +348,141 @@ function renderJobs(el, s, list) {
         h('div', { class: 'answer' + (warn ? ' warn' : ''), style: 'font-weight:500' }, main),
         sub ? h('div', { class: 'sub' }, sub) : null,
         d && d.atRisk ? h('div', { class: 'risk' }, d.atRisk) : null),
-      active ? h('button', {
-        class: 'btn small', type: 'button', 'aria-label': 'Cancel ' + j.name,
-        onclick: async () => { if (!confirm('Take "' + j.name + '" off the list? The agent will be told it was cancelled when it next asks.')) return; await api('POST', `/api/jobs/${j.id}/cancel`); refresh(); },
-      }, 'Cancel') : h('span'));
+      jobActions(j, active));
   });
   el.replaceChildren(head, ...rows);
 }
+
+// ---------- enforcer mode ----------
+
+function parentOf(j) {
+  const p = j.enforce && j.enforce.parentJob;
+  return p ? (state.jobs || []).find((x) => x.id === p) : null;
+}
+
+function enforceTags(j) {
+  const e = j.enforce;
+  if (!e) return null;
+  if (j.kind === 'session') return h('span', { class: 'tag session' }, 'Live session · hooks');
+  const tags = [];
+  if (e.backend) tags.push(h('span', { class: 'tag enf' }, 'Enforced' + (e.taskId >= 0 ? ' · ' + e.backend + ' task ' + e.taskId : '')));
+  if (e.escapes) tags.push(h('span', { class: 'tag escape', title: e.escapes }, 'Not fully enforceable'));
+  return tags;
+}
+
+async function cancelJob(j) {
+  const enforced = j.enforce && j.enforce.backend && j.kind !== 'session';
+  const ask = enforced
+    ? 'Stop "' + j.name + '"? Rota ends the command now and keeps its log.'
+    : 'Take "' + j.name + '" off the list? The agent will be told it was cancelled when it next asks.';
+  if (!confirm(ask)) return false;
+  try { await api('POST', `/api/jobs/${j.id}/cancel`); } catch (err) { alert(err.message); return false; }
+  refresh();
+  return true;
+}
+
+function jobActions(j, active) {
+  const acts = [];
+  if (j.enforce && j.kind === 'session') {
+    if ((state.jobs || []).some((c) => c.enforce && c.enforce.parentJob === j.id)) {
+      acts.push(h('button', { class: 'btn small', type: 'button', 'aria-label': 'Commands of ' + j.name, onclick: () => openCommands(j) }, 'Commands'));
+    }
+  } else if (j.enforce && j.enforce.backend) {
+    acts.push(h('button', { class: 'btn small', type: 'button', 'aria-label': 'Log of ' + j.name, onclick: () => openLog(j.id) }, 'Log'));
+    if (active) acts.push(h('button', { class: 'btn small', type: 'button', 'aria-label': 'Stop ' + j.name, onclick: () => cancelJob(j) }, 'Stop'));
+  } else if (active) {
+    acts.push(h('button', { class: 'btn small', type: 'button', 'aria-label': 'Cancel ' + j.name, onclick: () => cancelJob(j) }, 'Cancel'));
+  }
+  return h('span', { class: 'acts' }, acts);
+}
+
+function renderEnforce(s) {
+  const st = s.enforce || {};
+  const chip = $('#enforce-chip');
+  const used = (s.jobs || []).some((j) => j.enforce);
+  chip.hidden = !(st.ok || used);
+  chip.classList.toggle('off', !st.ok);
+  $('#enforce-chip-text').textContent = st.ok
+    ? `Enforcer: ${st.backend} ready, group ${st.group} (${st.parallel === 0 ? 'no limit' : st.parallel + ' at a time'})`
+    : 'Enforcer: unavailable';
+  chip.title = st.ok ? '' : (st.error || '');
+  const stateEl = $('#enforce-state');
+  stateEl.replaceChildren(h('span', { class: 'state-dot' + (st.ok ? '' : ' off') }), ' ',
+    st.ok ? `${st.backend}${st.version ? ' ' + st.version : ''} answering` : 'pueue not answering');
+  stateEl.title = st.ok ? '' : (st.error || '');
+  const hooks = st.hooks || {};
+  $('#hooks-list').replaceChildren(
+    h('div', { class: 'row' },
+      h('span', { class: 'tag ' + (hooks.claude ? 'session' : '') }, 'Claude Code · ' + (hooks.claude ? 'installed' : 'not installed')),
+      h('span', { class: 'muted small' }, st.sessions ? st.sessions + (st.sessions === 1 ? ' live session reporting' : ' live sessions reporting') : 'no live sessions')),
+    h('div', { class: 'row' }, h('span', { class: 'tag' }, 'Codex, OpenCode, Gemini CLI · not yet')));
+}
+
+// The log dialog.
+const logDlg = $('#log-dialog');
+let logJob = 0, logRun = 0, logTimer = null, logPath = '';
+async function loadLog() {
+  if (!logJob) return;
+  let res;
+  try { res = await api('GET', `/api/jobs/${logJob}/log` + (logRun ? '?run=' + logRun : '')); } catch (err) {
+    $('#log-text').textContent = err.message;
+    return;
+  }
+  const j = res.job, e = j.enforce || {};
+  const now = state ? D(state.now) : new Date();
+  $('#log-title').textContent = j.name;
+  $('#log-sub').textContent = [`Job ${j.id}`, e.taskId >= 0 ? `${e.backend || 'pueue'} task ${e.taskId}` : '', j.runs ? `run ${j.runs}` : '',
+    isZero(j.startedAt) ? '' : 'started ' + when(j.startedAt, now), j.dir ? 'in ' + j.dir : ''].filter(Boolean).join(' · ');
+  const live = (res.runs || []).some((r) => r.live && (!logRun || r.run === logRun));
+  const stateTag = j.state === 'running' ? h('span', { class: 'tag enf' }, 'Running · live')
+    : j.state === 'paused' ? h('span', { class: 'tag escape' }, 'Paused by Rota')
+    : h('span', { class: 'tag' }, j.state[0].toUpperCase() + j.state.slice(1) + (e.exit != null ? ' · exit ' + e.exit : ''));
+  $('#log-tags').replaceChildren(stateTag, h('span', { class: 'tag' }, e.command || j.detail || ''),
+    e.escapes ? h('span', { class: 'tag escape' }, 'Not fully enforceable: ' + e.escapes) : '');
+  const runs = res.runs || [];
+  $('#log-runs').hidden = runs.length < 2;
+  const current = logRun || (runs[0] && runs[0].run);
+  $('#log-runs').replaceChildren(...runs.map((r, i) => h('button', {
+    type: 'button', role: 'tab', 'aria-selected': String(r.run === current), 'aria-checked': String(r.run === current),
+    onclick: () => { logRun = r.run; loadLog(); },
+  }, i === 0 ? 'This run' : 'Run ' + r.run)));
+  const pre = $('#log-text');
+  const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 8;
+  pre.textContent = res.log || (j.state === 'waiting' ? 'Not started yet. Rota starts it when there is room.' : 'No output.');
+  if ($('#log-follow').checked && atEnd) pre.scrollTop = pre.scrollHeight;
+  logPath = live ? '' : (e.log || '');
+  $('#log-path').textContent = logPath ? 'Kept in ' + logPath.replace(/^.*\/Rota\//, 'Rota/') : (live ? 'Kept in Rota/logs once it ends' : '');
+  $('#log-copy').hidden = !logPath;
+  $('#log-stop').hidden = !['waiting', 'running', 'paused'].includes(j.state);
+  $('#log-stop').onclick = async () => { if (await cancelJob(j)) loadLog(); };
+  clearTimeout(logTimer);
+  if (logDlg.open && live && $('#log-follow').checked) logTimer = setTimeout(loadLog, 2000);
+}
+function openLog(id) {
+  logJob = id; logRun = 0;
+  $('#log-text').textContent = '';
+  if (!logDlg.open) logDlg.showModal();
+  loadLog();
+}
+$('#log-close').addEventListener('click', () => logDlg.close());
+logDlg.addEventListener('close', () => { clearTimeout(logTimer); logJob = 0; });
+$('#log-follow').addEventListener('change', loadLog);
+$('#log-copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(logPath); $('#log-copy').textContent = 'Copied'; setTimeout(() => { $('#log-copy').textContent = 'Copy path'; }, 1500); } catch (e) { /* clipboard refused */ }
+});
+
+// The commands a session sent through Rota.
+const cmdsDlg = $('#cmds-dialog');
+function openCommands(session) {
+  const kids = (state.jobs || []).filter((c) => c.enforce && c.enforce.parentJob === session.id).reverse();
+  $('#cmds-title').textContent = session.name;
+  $('#cmds-list').replaceChildren(...kids.map((c) => h('div', { class: 'cmd' },
+    h('span', {}, h('div', {}, c.enforce.command || c.name), h('div', { class: 'muted small' }, answer(c, state.plan.decisions[c.id], D(state.now))[0])),
+    h('span', { class: 'muted small' }, isZero(c.createdAt) ? '' : when(c.createdAt, D(state.now))),
+    h('button', { class: 'btn small', type: 'button', onclick: () => { cmdsDlg.close(); openLog(c.id); } }, 'Log'))));
+  cmdsDlg.showModal();
+}
+$('#cmds-close').addEventListener('click', () => cmdsDlg.close());
 
 // ---------- week ----------
 
@@ -576,9 +742,33 @@ function renderFeed(s) {
   badge.hidden = !s.unread;
   badge.textContent = s.unread;
   const list = s.events.map((e) => h('li', { class: [e.level === 'warn' ? 'warn' : '', e.read ? '' : 'unread'].join(' ') },
-    h('time', { datetime: e.at }, ago(e.at)), h('span', {}, e.text)));
-  $('#feed').replaceChildren(...(list.length ? list : [h('li', {}, h('span', { class: 'muted' }, 'Nothing has happened yet.'))]));
+    h('time', { datetime: e.at }, ago(e.at)), feedIcon(e), h('span', { class: 'text' }, e.text)));
+  $('#feed').replaceChildren(...(list.length ? list : [h('li', {}, h('span'), h('span'), h('span', { class: 'text muted' }, 'Nothing has happened yet.'))]));
 }
+// Small icons for the feed, drawn from text-coloured strokes.
+const ICONS = {
+  warn: 'M6 2.5v4.2M6 9.1v.3',
+  pause: 'M4.2 3v6M7.8 3v6',
+  play: 'M4.5 3l4 3-4 3z',
+  check: 'M3 6.2l2 2L9 4',
+};
+function feedIcon(e) {
+  let cls = '', path = '';
+  if (e.level === 'warn') { cls = 'warn'; path = ICONS.warn; }
+  else if (e.kind === 'enforce' && /^Paused/.test(e.text)) { cls = 'enf'; path = ICONS.pause; }
+  else if (e.kind === 'enforce' && /^(Started|Resumed)/.test(e.text)) { cls = 'enf'; path = ICONS.play; }
+  else if (e.kind === 'session') { cls = 'session'; path = ICONS.check; }
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('width', '12'); svg.setAttribute('height', '12'); svg.setAttribute('viewBox', '0 0 12 12'); svg.setAttribute('aria-hidden', 'true');
+  if (path) {
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    p.setAttribute('d', path); p.setAttribute('stroke', 'currentColor'); p.setAttribute('stroke-width', '1.8');
+    p.setAttribute('fill', path === ICONS.play ? 'currentColor' : 'none'); p.setAttribute('stroke-linecap', 'round'); p.setAttribute('stroke-linejoin', 'round');
+    svg.append(p);
+  }
+  return h('span', { class: 'ic ' + cls }, svg);
+}
+
 async function markRead() {
   if (!state || !state.events.length) return;
   const top = state.events[0].id;
@@ -617,6 +807,38 @@ sForm.addEventListener('submit', async (e) => {
     preempt: sForm.preempt.checked,
     preemptWaitMin: +sForm.preemptWaitMin.value,
     notify: sForm.notify.checked,
+  });
+  try {
+    await api('PUT', '/api/settings', set);
+    out.textContent = 'Saved.';
+    refresh();
+  } catch (err) {
+    out.className = 'result error';
+    out.textContent = err.message;
+  }
+});
+
+const eForm = $('#enforce-form');
+let enforceFilled = false;
+function fillEnforce(set) {
+  const e = set.enforce || {};
+  eForm.group.value = e.group || 'heavy';
+  eForm.parallel.value = e.parallel ?? 2;
+  eForm.graceMin.value = e.graceMin ?? 5;
+  eForm.stopCpu.value = e.stopCpu ?? 80;
+  eForm.stopRamGB.value = e.stopRamGB ?? 2;
+  eForm.resumeAuto.checked = !!e.resumeAuto;
+  enforceFilled = true;
+}
+eForm.addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const out = $('#enforce-result');
+  out.className = 'result';
+  const set = Object.assign({}, state.settings, {
+    enforce: Object.assign({}, state.settings.enforce, {
+      group: eForm.group.value.trim(), parallel: +eForm.parallel.value, graceMin: +eForm.graceMin.value,
+      stopCpu: +eForm.stopCpu.value, stopRamGB: +eForm.stopRamGB.value, resumeAuto: eForm.resumeAuto.checked,
+    }),
   });
   try {
     await api('PUT', '/api/settings', set);

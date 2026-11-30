@@ -9,6 +9,20 @@ struct Snapshot: Decodable {
     let plan: Plan
     let unread: Int
     let affected: [Affected]?
+    let events: [Event]?
+}
+
+struct Event: Decodable {
+    let at: Date
+    let kind: String
+    let text: String
+}
+
+struct Enforcement: Decodable {
+    let backend: String?
+    let taskId: Int64?
+    let frozen: Bool?
+    let resumePending: Bool?
 }
 
 struct Machine: Decodable {
@@ -28,6 +42,13 @@ struct Job: Decodable, Identifiable {
     let gpu: Double
     let state: String
     let startedAt: Date?
+    let kind: String?
+    let enforce: Enforcement?
+
+    /// Rota really controls it: an enforced command, not an agent session.
+    var enforced: Bool { enforce?.backend?.isEmpty == false && kind != "session" }
+    /// Stopped by Rota and waiting to come back.
+    var heldByRota: Bool { state == "paused" && (enforce?.frozen == true || enforce?.resumePending == true) }
 }
 
 struct Plan: Decodable {

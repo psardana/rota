@@ -148,7 +148,7 @@ func TestEnforcedCommand(t *testing.T) {
 	if err != nil || !strings.Contains(string(b), "output of task 0") {
 		t.Fatalf("log kept: %q %v", b, err)
 	}
-	if lg, _, err := s.Log(j.ID); err != nil || len(lg) == 0 {
+	if lg, _, runs, err := s.Log(j.ID, 0); err != nil || len(lg) == 0 || len(runs) != 1 {
 		t.Fatal("rota logs reads the kept copy")
 	}
 }

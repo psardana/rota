@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -42,12 +44,15 @@ func (s *Service) SetEnforcer(b enforce.Backend, dataDir string) {
 
 // EnforceStatus says whether enforcer mode can run.
 type EnforceStatus struct {
-	Backend  string `json:"backend"`
-	OK       bool   `json:"ok"`
-	Error    string `json:"error,omitempty"`
-	Group    string `json:"group"`
-	Parallel int    `json:"parallel"`
-	Logs     string `json:"logs,omitempty"`
+	Backend  string          `json:"backend"`
+	Version  string          `json:"version,omitempty"`
+	OK       bool            `json:"ok"`
+	Error    string          `json:"error,omitempty"`
+	Group    string          `json:"group"`
+	Parallel int             `json:"parallel"`
+	Logs     string          `json:"logs,omitempty"`
+	Hooks    map[string]bool `json:"hooks"`    // tool → its hooks are installed for this user
+	Sessions int             `json:"sessions"` // live sessions reporting through hooks
 }
 
 // EnforceStatus reports the backend's state as of the last tick.
@@ -55,14 +60,62 @@ func (s *Service) EnforceStatus() EnforceStatus {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	set, _ := s.st.Settings()
-	st := EnforceStatus{Group: set.Enforce.Group, Parallel: set.Enforce.Parallel}
+	jobs, _ := s.st.Jobs(true)
+	return s.enforceStatusLocked(set, jobs)
+}
+
+func (s *Service) enforceStatusLocked(set model.Settings, jobs []model.Job) EnforceStatus {
+	st := EnforceStatus{Group: set.Enforce.Group, Parallel: set.Enforce.Parallel, Hooks: map[string]bool{"claude": claudeHooksInstalled()}}
+	for _, j := range jobs {
+		if j.Kind == model.KindSession && j.State == model.StateRunning {
+			st.Sessions++
+		}
+	}
 	if s.enf.backend == nil {
 		st.Error = "enforcer mode is off in this daemon"
 		return st
 	}
 	st.Backend, st.OK, st.Error = s.enf.backend.Name(), s.enf.ok, s.enf.err
+	if v, ok := s.enf.backend.(interface{ Version() string }); ok && st.OK {
+		st.Version = v.Version()
+	}
 	st.Logs = filepath.Join(s.enf.dataDir, "logs")
 	return st
+}
+
+// claudeHooksInstalled looks for Rota's hook in the user's Claude Code settings.
+func claudeHooksInstalled() bool {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	b, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
+	return err == nil && strings.Contains(string(b), "claude-code.sh")
+}
+
+func checkEnforceSettings(e *model.EnforceSettings) error {
+	e.Group = strings.TrimSpace(e.Group)
+	if e.Group == "" {
+		*e = model.DefaultEnforceSettings()
+		return nil
+	}
+	for _, r := range e.Group {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') || len(e.Group) > 40 {
+			return errors.New("the pueue group name takes letters, digits, - and _")
+		}
+	}
+	if e.Parallel < 0 || e.Parallel > 64 || e.GraceMin < 0 || e.GraceMin > 120 {
+		return errors.New("enforcer numbers: at most 64 at a time, and a grace of 0 to 120 minutes")
+	}
+	if e.StopCPU <= 0 || e.StopRAMGB <= 0 {
+		return errors.New("the backstop needs a CPU percent and a memory size above zero")
+	}
+	for _, p := range e.HeavyPatterns {
+		if _, err := regexp.Compile(p); err != nil {
+			return fmt.Errorf("heavy command pattern %q: %v", p, err)
+		}
+	}
+	return nil
 }
 
 // checkEnforced cleans what a client sent about enforcement.
@@ -111,28 +164,54 @@ func (s *Service) AttachTask(id, task int64) (model.Job, error) {
 	return s.st.Job(id)
 }
 
-// Log returns an enforced job's output: the kept copy once it ended, the
-// backend's live log while it runs.
-func (s *Service) Log(id int64) ([]byte, model.Job, error) {
+// LogRun is one kept run of an enforced job.
+type LogRun struct {
+	Run  int  `json:"run"`
+	Live bool `json:"live,omitempty"` // still running: read from the backend
+}
+
+// Log returns an enforced job's output for one run (0 = the latest): the
+// backend's live log while it runs, the kept copy once it ended.
+func (s *Service) Log(id int64, run int) ([]byte, model.Job, []LogRun, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	j, err := s.st.Job(id)
 	if err != nil {
-		return nil, j, err
+		return nil, j, nil, err
 	}
 	if j.Enforce == nil {
-		return nil, j, fmt.Errorf("%w: job %d is not enforced, so Rota has no log for it", errBadState, id)
+		return nil, j, nil, fmt.Errorf("%w: job %d is not enforced, so Rota has no log for it", errBadState, id)
 	}
-	if j.Active() && j.Enforce.Queued() && s.enf.backend != nil {
-		if b, err := s.enf.backend.Log(j.Enforce.TaskID); err == nil {
-			return b, j, nil
+	var runs []LogRun
+	live := j.Active() && j.Enforce.Queued() && s.enf.backend != nil && j.State != model.StateWaiting
+	if live {
+		runs = append(runs, LogRun{Run: max(j.Runs, 1), Live: true})
+	}
+	for n := max(j.Runs, 1); n >= 1; n-- {
+		if live && n == max(j.Runs, 1) {
+			continue
+		}
+		if _, err := os.Stat(s.keptLog(j.ID, n)); err == nil {
+			runs = append(runs, LogRun{Run: n})
 		}
 	}
-	if j.Enforce.Log != "" {
-		b, err := os.ReadFile(j.Enforce.Log)
-		return b, j, err
+	if run == 0 && len(runs) > 0 {
+		run = runs[0].Run
 	}
-	return []byte{}, j, nil
+	if live && run == max(j.Runs, 1) {
+		if b, err := s.enf.backend.Log(j.Enforce.TaskID); err == nil {
+			return b, j, runs, nil
+		}
+	}
+	b, err := os.ReadFile(s.keptLog(j.ID, run))
+	if err != nil {
+		return []byte{}, j, runs, nil
+	}
+	return b, j, runs, nil
+}
+
+func (s *Service) keptLog(id int64, run int) string {
+	return filepath.Join(s.enf.dataDir, "logs", fmt.Sprintf("%d-%d.log", id, run))
 }
 
 func (s *Service) enforceCancelLocked(j *model.Job) {
@@ -160,7 +239,7 @@ func (s *Service) keepLog(j *model.Job) {
 		return
 	}
 	_ = os.Remove(enforce.PIDFile(s.enf.dataDir, j.ID)) // the run is over
-	p := filepath.Join(dir, fmt.Sprintf("%d-%d.log", j.ID, max(j.Runs, 1)))
+	p := s.keptLog(j.ID, max(j.Runs, 1))
 	if os.WriteFile(p, b, 0o600) == nil {
 		j.Enforce.Log = p
 	}
@@ -611,8 +690,12 @@ func enforceRoutes(mux *http.ServeMux, s *Service) {
 		if !ok {
 			return
 		}
-		b, j, err := s.Log(id)
-		reply(w, map[string]any{"job": j, "log": string(b)}, err)
+		run, _ := strconv.Atoi(r.URL.Query().Get("run"))
+		b, j, runs, err := s.Log(id, run)
+		if runs == nil {
+			runs = []LogRun{}
+		}
+		reply(w, map[string]any{"job": j, "log": string(b), "runs": runs}, err)
 	})
 	mux.HandleFunc("POST /api/hooks/session", func(w http.ResponseWriter, r *http.Request) {
 		var ev enforce.SessionEvent

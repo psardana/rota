@@ -29,6 +29,7 @@
       <button type="button" role="radio" data-theme="system">System</button>
       <button type="button" role="radio" data-theme="dark">Dark</button>
     </div>
+    <a class="chip" id="enforce-chip" href="#settings" hidden><span class="dot"></span><span id="enforce-chip-text"></span></a>
     <a class="btn primary" href="#time">Block my time</a>
   </header>
 
@@ -185,6 +186,30 @@
           </form>
         </section>
         <aside class="side">
+          <section class="card" id="enforce-card">
+            <div class="card-head"><h2>Enforcer mode</h2><span class="grow"></span><span class="small" id="enforce-state"></span></div>
+            <p class="muted small">Off unless a command opts in with <code>rota run --enforce</code> or an agent's hooks send it. Everything else stays gatekeeper only.</p>
+            <form id="enforce-form" class="form">
+              <div class="pair">
+                <label>pueue group <input type="text" name="group" maxlength="40" required></label>
+                <label>At most at a time (backstop to Rota's plan) <input type="number" name="parallel" min="0" max="64" step="1"></label>
+              </div>
+              <div class="pair">
+                <label>Grace after a session's wrap-up time (min) <input type="number" name="graceMin" min="0" max="120" step="1"></label>
+                <label>Backstop stops a child using (CPU % / GB)
+                  <span class="pair"><input type="number" name="stopCpu" min="1" step="10" aria-label="CPU percent"><input type="number" name="stopRamGB" min="0.5" step="0.5" aria-label="Memory in GB"></span>
+                </label>
+              </div>
+              <label class="check"><input type="checkbox" name="resumeAuto"> Resume sessions that wrapped up for Rota, once the machine is free</label>
+              <div><button class="btn primary" type="submit">Save</button></div>
+              <div id="enforce-result" class="result" role="status"></div>
+            </form>
+            <div class="hooks">
+              <h2>Agent hooks</h2>
+              <div id="hooks-list"></div>
+              <p class="muted small">Heavy commands: the built-in list (go test, make, cargo, npm test or build, playwright, xcodebuild, ffmpeg …). Install with <code>rota hooks install claude-code</code>.</p>
+            </div>
+          </section>
           <section class="card">
             <h2>Record a usage level</h2>
             <p class="muted small">Rota can't read your plans' limits. When you check one, note it here so warnings start from the real level.</p>
@@ -208,6 +233,36 @@
     </section>
   </main>
 </div>
+<dialog id="log-dialog" aria-labelledby="log-title">
+  <div class="log-head">
+    <div class="grow">
+      <h1 id="log-title"></h1>
+      <p class="muted small" id="log-sub"></p>
+    </div>
+    <button class="btn icon" type="button" id="log-close" aria-label="Close">
+      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path></svg>
+    </button>
+  </div>
+  <div class="log-tags" id="log-tags"></div>
+  <div class="seg" role="tablist" aria-label="Runs" id="log-runs"></div>
+  <pre class="log" id="log-text" tabindex="0"></pre>
+  <div class="log-foot">
+    <label class="check"><input type="checkbox" id="log-follow" checked> Follow new output</label>
+    <span class="grow"></span>
+    <span class="muted small" id="log-path"></span>
+    <button class="btn small" type="button" id="log-copy">Copy path</button>
+    <button class="btn small" type="button" id="log-stop">Stop job</button>
+  </div>
+</dialog>
+<dialog id="cmds-dialog" aria-labelledby="cmds-title">
+  <div class="log-head">
+    <div class="grow"><h1 id="cmds-title"></h1><p class="muted small">Heavy commands this session sent through Rota.</p></div>
+    <button class="btn icon" type="button" id="cmds-close" aria-label="Close">
+      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path></svg>
+    </button>
+  </div>
+  <div id="cmds-list" class="cmds"></div>
+</dialog>
 <script src="app.js"></script>
 </body>
 </html>

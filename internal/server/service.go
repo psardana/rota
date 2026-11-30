@@ -506,6 +506,9 @@ func (s *Service) SaveSettings(set model.Settings) error {
 	if set.RAMReserveGB < 0 || set.CheckinMin <= 0 || set.LostAfterMin < set.CheckinMin || set.WrapUpMin < 0 || set.PreemptWaitMin < 0 {
 		return errors.New("check the numbers: check-in above zero, and lost-after at least the check-in")
 	}
+	if err := checkEnforceSettings(&set.Enforce); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.st.SaveSettings(set)
@@ -623,6 +626,7 @@ type Snapshot struct {
 	Settings model.Settings       `json:"settings"`
 	Noun     string               `json:"noun"` // what to call this computer: "Mac" or "computer"
 	Affected []Affected           `json:"affected"`
+	Enforce  EnforceStatus        `json:"enforce"` // enforcer mode
 }
 
 // Affected is a running job that blocked time is cutting into.
@@ -653,6 +657,7 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	projects, _ := s.st.Projects()
 	snap := Snapshot{Now: r.Now, Noun: platform.Noun(), Machine: s.machine, Jobs: all, Plan: r, Blocks: blocks, Usage: usage, Events: events, Settings: set}
 	snap.Projects = weekOf(r, all, projects)
+	snap.Enforce = s.enforceStatusLocked(set, all)
 	fillEmpty(&snap)
 	for _, e := range events {
 		if !e.Read {

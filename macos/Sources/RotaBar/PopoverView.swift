@@ -115,24 +115,44 @@ struct PopoverView: View {
             if s.plan.decisions[String(j.id)]?.verdict == "go" { return s.now }
             return .distantFuture
         }
-        let list = active.sorted { order($0) < order($1) }.prefix(6)
+        let list = active.filter { !$0.heldByRota }.sorted { order($0) < order($1) }.prefix(6)
+        let held = active.filter { $0.heldByRota }.prefix(4)
         return VStack(alignment: .leading, spacing: 10) {
-            if list.isEmpty {
+            if list.isEmpty && held.isEmpty {
                 Text("No jobs announced.").foregroundStyle(.secondary).font(.callout)
             }
-            ForEach(Array(list)) { j in
-                HStack(spacing: 10) {
-                    RoundedRectangle(cornerRadius: 3).fill(Palette.job(j.id, scheme)).frame(width: 10, height: 10)
-                    Text(j.name).lineLimit(1).truncationMode(.tail)
-                    Spacer()
-                    status(j, s)
-                }
-                .font(.callout)
+            ForEach(Array(list)) { j in jobRow(j, s) }
+            if !held.isEmpty {
+                Text("Paused by Rota").font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 2)
+                ForEach(Array(held)) { j in jobRow(j, s) }
             }
+            backstop(s)
         }
     }
 
-    private func status(_ j: Job, _ s: Snapshot) -> some View {
+    private func jobRow(_ j: Job, _ s: Snapshot) -> some View {
+        HStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: 3).fill(Palette.job(j.id, scheme)).frame(width: 10, height: 10)
+            Text(j.name).lineLimit(1).truncationMode(.tail)
+            Spacer()
+            status(j, s)
+        }
+        .font(.callout)
+    }
+
+    // The backstop's latest action, for an hour after it happened.
+    @ViewBuilder
+    private func backstop(_ s: Snapshot) -> some View {
+        if let e = (s.events ?? []).first(where: { $0.kind == "backstop" }), s.now.timeIntervalSince(e.at) < 3600 {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Backstop, \(clock(e.at))").font(.caption.weight(.semibold)).foregroundStyle(Palette.warn(scheme))
+                Text(e.text).font(.callout).lineLimit(3)
+            }
+            .padding(.top, 4)
+        }
+    }
+
+    private func status(_ j: Job, _ s: Snapshot) -> AnyView {
         let d = s.plan.decisions[String(j.id)]
         var text = "Waiting"
         var warn = d?.atRisk != nil
@@ -145,9 +165,22 @@ struct PopoverView: View {
         default: break
         }
         if warn && j.state != "running" && d?.atRisk != nil { text = "Limit risk" }
-        return Text(text)
+        if j.heldByRota {
+            if j.enforce?.frozen == true {
+                text = "holds \(Int(j.ramGB.rounded())) GB"
+            } else if let u = d?.until, u.isSet {
+                text = "resumes \(clock(u))"
+            } else {
+                text = "resumes later"
+            }
+            return AnyView(Text(text).foregroundStyle(Color.secondary).monospacedDigit())
+        }
+        if j.enforced && j.state == "running" && !warn {
+            return AnyView(Badge(text: "Enforced", scheme: scheme))
+        }
+        return AnyView(Text(text)
             .foregroundStyle(warn ? Palette.warn(scheme) : (j.state == "running" ? Color.primary : Color.secondary))
-            .monospacedDigit()
+            .monospacedDigit())
     }
 
     private var footer: some View {
@@ -192,6 +225,20 @@ struct PopoverView: View {
 
     private func toolName(_ t: String) -> String {
         ["claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode", "gemini": "Gemini CLI"][t] ?? t
+    }
+}
+
+/// The dashboard's "Enforced" tag.
+struct Badge: View {
+    let text: String
+    let scheme: ColorScheme
+    var body: some View {
+        Text(text)
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 6).padding(.vertical, 1)
+            .foregroundStyle(scheme == .dark ? Color(hex: "B4CAFF") : Color(hex: "1E46B4"))
+            .background(scheme == .dark ? Color(hex: "2A3756") : Color(hex: "E6EEFC"))
+            .clipShape(RoundedRectangle(cornerRadius: 5))
     }
 }
 

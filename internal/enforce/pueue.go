@@ -17,6 +17,8 @@ import (
 // Pueue drives pueue (github.com/Nukesor/pueue) through its command line.
 type Pueue struct {
 	Bin string // path to the pueue command; found on first use when empty
+
+	version string
 }
 
 // Name is "pueue".
@@ -61,6 +63,16 @@ func (p *Pueue) run(env []string, args ...string) ([]byte, error) {
 		return nil, fmt.Errorf("pueue %s: %v: %s", args[0], err, msg)
 	}
 	return stdout.Bytes(), nil
+}
+
+// Version is what `pueue --version` prints, read once.
+func (p *Pueue) Version() string {
+	if p.version == "" {
+		if out, err := p.run(nil, "--version"); err == nil {
+			p.version = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(out)), "pueue"))
+		}
+	}
+	return p.version
 }
 
 // Check runs `pueue status`, which fails when the pueued daemon is not running.
