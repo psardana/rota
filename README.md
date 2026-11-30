@@ -216,10 +216,56 @@ an NVIDIA or AMD machine, please report what `rota status` shows.
 
 ## Enforcer mode (optional)
 
-<!-- Placeholder: the enforcer work adds this section. -->
+Rota is a gatekeeper by default: it answers, and jobs run themselves. Enforcer
+mode is for when you want Rota to really hold the reins. It is built on
+[pueue](https://github.com/Nukesor/pueue), which you install yourself (Rota
+never installs it):
 
-Enforcer mode is in progress. This section will explain how to opt in with
-`--enforce` and how agent hooks route heavy commands through Rota.
+```bash
+brew install pueue
+brew services start pueue
+rota enforce        # checks that pueue answers
+```
+
+**Plain commands** opt in one at a time:
+
+```bash
+rota run --enforce --name "api-server: full test suite" --est 40m --cpu 6 --ram 8 -- make test-all
+```
+
+Rota holds the command in pueue's `heavy` group (with a parallel limit, set
+under Settings) and starts it when the plan says go. When your blocked time
+or a higher-priority job needs the machine, Rota pauses it there and then, and
+resumes it later. A paused command keeps its memory, so Rota keeps counting it
+as taken. `rota run` shows the output and exits with the command's own status.
+`--detach` returns at once, and `rota logs ID [--follow]` shows the output,
+which Rota keeps after the run ends. Cancelling an enforced job stops it.
+Commands that send work outside their process group (`nohup`, `setsid`,
+`docker run`, a trailing `&`) are flagged as not fully enforceable, because
+pausing or stopping them would miss those processes.
+
+**Live agent sessions are never frozen.** Instead, hooks let them work with
+Rota. Claude Code is the first tool supported:
+
+```bash
+rota hooks print claude-code       # shows the hook settings
+rota hooks install claude-code     # adds them to ~/.claude/settings.json (keeps a .bak)
+```
+
+With the hooks in place, each session shows up as a job. Heavy commands it
+runs (builds, test suites, browser tests, renders; see the built-in list in
+`internal/enforce/classify.go`, or set your own patterns) go through
+`rota run --enforce`. A heavy command that would run into your blocked time is
+turned away with the reason, so the agent can do something else. Before your
+time starts, the session is told to reach a safe stopping point and end its
+turn. Afterwards, Rota resumes it with the tool's resume command
+(`claude --resume <session> -p …`) through pueue. The hooks keep Claude Code's
+normal permission checks. Set `ROTA_HOOK_DECISION=ask` to have every rerouted
+command shown to you first.
+
+**Backstop:** if a session is still working a few minutes after its wrap-up
+time (5 by default), Rota stops the session's heavy child processes (busy
+CPU or large memory), never the agent itself, and tells you which ones.
 
 ## Screenshots
 
