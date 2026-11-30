@@ -22,7 +22,34 @@
   </picture>
 </p>
 
----
+<p align="center">
+  <a href="#see-it-in-action">Demo</a> ·
+  <a href="#why-rota">Why</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#instructions-for-coding-agents">Agent instructions</a> ·
+  <a href="#enforcer-mode-optional">Enforcer mode</a> ·
+  <a href="#linux">Linux</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#contributing">Contributing</a>
+</p>
+
+## See it in action
+
+<p align="center">
+  <img alt="Blocking the next two hours in the Rota dashboard: running jobs are asked to pause, waiting jobs move to after the block, and the week view shows the new plan" src="docs/images/rota-demo.gif" width="860">
+</p>
+
+| Week plan | Menu bar |
+| --- | --- |
+| <img alt="The Week view: every project's bookings for the next seven days, with blocked time hatched" src="docs/images/week-light.png" width="560"> | <img alt="The menu bar app: load, warnings, what runs next and a Block next hour button" src="docs/images/menubar-light.png" width="260"> |
+
+| Jobs | My time |
+| --- | --- |
+| <img alt="The Jobs view: each job with its trigger, needs, priority and answer" src="docs/images/jobs-light.png" width="420"> | <img alt="The My time view: blocked time on a calendar" src="docs/images/mytime-light.png" width="420"> |
+
+The dashboard has Light, System and Dark themes.
 
 ## Why Rota
 
@@ -50,12 +77,6 @@ pueue and can pause, resume or stop them, and hooks let live agent sessions wrap
 up and resume around your time.
 
 **Platforms:** macOS and [Linux](#linux).
-
-### See it in action
-
-<p align="center">
-  <img alt="Blocking the next two hours in the Rota dashboard: running jobs are asked to pause, waiting jobs move to after the block, and the week view shows the new plan" src="docs/images/rota-demo.gif" width="860">
-</p>
 
 ## How it works
 
@@ -120,10 +141,10 @@ make install
 
 On Linux it sets up a systemd user service and a tray icon instead; see [Linux](#linux).
 
-Then open the dashboard:
+Then open the dashboard at http://127.0.0.1:7420:
 
 ```sh
-rota open        # http://127.0.0.1:7420
+rota open
 ```
 
 To remove everything, run `make uninstall`. Your data stays in
@@ -133,59 +154,71 @@ To remove everything, run `make uninstall`. Your data stays in
 
 ### For agents and scripts
 
-Wrap any heavy job in four calls:
+Wrap any heavy job in four steps.
 
-```sh
-id=$(rota add --name "refactor checkout flow" --project web-app \
-      --tool codex --priority high --cpu 3 --ram 6 --est 90m --usage codex:20)
+1. **Announce the job.** Rota prints the job's id.
 
-rota wait "$id"                  # blocks until it is this job's turn
+   ```sh
+   id=$(rota add --name "refactor checkout flow" --est 90m --cpu 3 --ram 6)
+   ```
 
-# ... do the work, and every few minutes:
-rota checkin "$id"
-case $? in
-  10|11) rota done "$id" --paused; exit 0 ;;   # wrap up or pause: stop cleanly
-esac
+2. **Wait for a go.** This returns when it is the job's turn.
 
-rota done "$id"                  # or: rota done "$id" --failed --note "tests red"
-```
+   ```sh
+   rota wait "$id"
+   ```
 
-`rota ask ID` answers once instead of waiting. Add `--json` to `add`, `ask` and
-`checkin` for machine-readable output. A job that stops checking in for 20
-minutes after its estimate has passed is marked lost, and its share is released.
+3. **Check in every few minutes while it runs.** Exit code `0` means keep going.
+   `10` (wrap up) or `11` (pause) means stop at a safe point and run
+   `rota done "$id" --paused`.
 
-Rota knows the tools `claude` (Claude Code), `codex`, `opencode`, `gemini` and
-`script` by name. Any other name works too.
+   ```sh
+   rota checkin "$id"
+   ```
 
-To have your coding agents do this on their own, give them the
-[instructions for coding agents](#instructions-for-coding-agents) below.
+4. **Say when it is done.** Add `--failed` if it failed.
+
+   ```sh
+   rota done "$id"
+   ```
+
+Priority, the tool's name, usage-limit estimates and JSON output are all options
+on `rota add`. See the [CLI reference](docs/cli.md). To have coding agents do this
+on their own, give them the [instructions for coding agents](#instructions-for-coding-agents).
 
 ### Booking the week ahead
 
-Known work gets booked at least a week ahead:
+1. **Book a one-off job** at a set time.
 
-```sh
-rota book --project web-app    --name "e2e suite"   --at "wed 23:00"       --est 1h  --cpu 4
-rota book --project api-server --name "nightly e2e" --cron "0 2 * * *"     --est 40m --cpu 5
-rota week                                          # every project's next 7 days
-```
+   ```sh
+   rota book --project web-app --name "e2e suite" --at "wed 23:00" --est 1h
+   ```
+
+2. **Book repeating work** with a cron schedule.
+
+   ```sh
+   rota book --project api-server --name "nightly e2e" --cron "0 2 * * *" --est 40m
+   ```
+
+3. **See every project's next 7 days.**
+
+   ```sh
+   rota week
+   ```
 
 If a slot is taken, Rota books the nearest free one and says so. Booked work goes
-before ad-hoc work of the same priority, and ad-hoc jobs are marked *Unplanned*.
+before ad-hoc work of the same priority.
 
 ### For you
 
-```sh
-rota status                          # load right now and what runs next
-rota ls                              # every job and its answer
-rota block add --for 2h              # keep the machine to yourself for two hours
-rota block add --from "tue 09:00" --to 12:00 --label "Deep work" --weekly
-rota usage set codex 81 --resets 02:10
-rota priority ID urgent
-rota feed                            # what Rota decided, and why
-```
+| Command                  | What it does                                  |
+| ------------------------ | --------------------------------------------- |
+| `rota open`              | Opens the dashboard.                          |
+| `rota status`            | Shows the load now and what runs next.        |
+| `rota block add --for 2h`| Keeps the machine to yourself for two hours.  |
+| `rota feed`              | Shows what Rota decided, and why.             |
 
-`rota help` lists every command and option.
+Every command and option is in the [CLI reference](docs/cli.md), or run `rota help`.
 
 ## Instructions for coding agents
 
@@ -234,6 +267,65 @@ Instructions are a request, not a guarantee. For Claude Code, the
 [hooks](#enforcer-mode-optional) route heavy commands through Rota even when
 the agent forgets.
 
+## Enforcer mode (optional)
+
+Rota is a gatekeeper by default: it answers, and jobs run themselves. Enforcer
+mode is for when you want Rota to really hold the reins. It is built on
+[pueue](https://github.com/Nukesor/pueue), which you install yourself (Rota
+never installs it):
+
+```sh
+brew install pueue
+brew services start pueue
+```
+
+Then check that Rota can reach it:
+
+```sh
+rota enforce
+```
+
+**Plain commands** opt in one at a time:
+
+```sh
+rota run --enforce --name "api-server: full test suite" --est 40m --cpu 6 --ram 8 -- make test-all
+```
+
+Rota holds the command in pueue's `heavy` group (with a parallel limit, set
+under Settings) and starts it when the plan says go. When your blocked time
+or a higher-priority job needs the machine, Rota pauses it there and then, and
+resumes it later. A paused command keeps its memory, so Rota keeps counting it
+as taken. `rota run` shows the output and exits with the command's own status.
+`--detach` returns at once, and `rota logs ID [--follow]` shows the output,
+which Rota keeps after the run ends. Cancelling an enforced job stops it.
+Commands that send work outside their process group (`nohup`, `setsid`,
+`docker run`, a trailing `&`) are flagged as not fully enforceable, because
+pausing or stopping them would miss those processes.
+
+**Live agent sessions are never frozen.** Instead, hooks let them work with
+Rota. Claude Code is the first tool supported. This adds the hooks to
+`~/.claude/settings.json` and keeps a `.bak` copy. Use `rota hooks print claude-code`
+to see them first.
+
+```sh
+rota hooks install claude-code
+```
+
+With the hooks in place, each session shows up as a job. Heavy commands it
+runs (builds, test suites, browser tests, renders; see the built-in list in
+`internal/enforce/classify.go`, or set your own patterns) go through
+`rota run --enforce`. A heavy command that would run into your blocked time is
+turned away with the reason, so the agent can do something else. Before your
+time starts, the session is told to reach a safe stopping point and end its
+turn. Afterwards, Rota resumes it with the tool's resume command
+(`claude --resume <session> -p …`) through pueue. The hooks keep Claude Code's
+normal permission checks. Set `ROTA_HOOK_DECISION=ask` to have every rerouted
+command shown to you first.
+
+**Backstop:** if a session is still working a few minutes after its wrap-up
+time (5 by default), Rota stops the session's heavy child processes (busy
+CPU or large memory), never the agent itself, and tells you which ones.
+
 ## Linux
 
 Rota runs on Linux with systemd (Ubuntu, Debian, Fedora, Arch and most others).
@@ -267,88 +359,49 @@ Files live in `~/.local/share/rota` (database) and `~/.local/state/rota` (log).
 GPU readings have been tested against sample output only. If you run Rota on
 an NVIDIA or AMD machine, please report what `rota status` shows.
 
-## Enforcer mode (optional)
-
-Rota is a gatekeeper by default: it answers, and jobs run themselves. Enforcer
-mode is for when you want Rota to really hold the reins. It is built on
-[pueue](https://github.com/Nukesor/pueue), which you install yourself (Rota
-never installs it):
-
-```bash
-brew install pueue
-brew services start pueue
-rota enforce        # checks that pueue answers
-```
-
-**Plain commands** opt in one at a time:
-
-```bash
-rota run --enforce --name "api-server: full test suite" --est 40m --cpu 6 --ram 8 -- make test-all
-```
-
-Rota holds the command in pueue's `heavy` group (with a parallel limit, set
-under Settings) and starts it when the plan says go. When your blocked time
-or a higher-priority job needs the machine, Rota pauses it there and then, and
-resumes it later. A paused command keeps its memory, so Rota keeps counting it
-as taken. `rota run` shows the output and exits with the command's own status.
-`--detach` returns at once, and `rota logs ID [--follow]` shows the output,
-which Rota keeps after the run ends. Cancelling an enforced job stops it.
-Commands that send work outside their process group (`nohup`, `setsid`,
-`docker run`, a trailing `&`) are flagged as not fully enforceable, because
-pausing or stopping them would miss those processes.
-
-**Live agent sessions are never frozen.** Instead, hooks let them work with
-Rota. Claude Code is the first tool supported:
-
-```bash
-rota hooks print claude-code       # shows the hook settings
-rota hooks install claude-code     # adds them to ~/.claude/settings.json (keeps a .bak)
-```
-
-With the hooks in place, each session shows up as a job. Heavy commands it
-runs (builds, test suites, browser tests, renders; see the built-in list in
-`internal/enforce/classify.go`, or set your own patterns) go through
-`rota run --enforce`. A heavy command that would run into your blocked time is
-turned away with the reason, so the agent can do something else. Before your
-time starts, the session is told to reach a safe stopping point and end its
-turn. Afterwards, Rota resumes it with the tool's resume command
-(`claude --resume <session> -p …`) through pueue. The hooks keep Claude Code's
-normal permission checks. Set `ROTA_HOOK_DECISION=ask` to have every rerouted
-command shown to you first.
-
-**Backstop:** if a session is still working a few minutes after its wrap-up
-time (5 by default), Rota stops the session's heavy child processes (busy
-CPU or large memory), never the agent itself, and tells you which ones.
-
-## Screenshots
-
-| Week plan | Menu bar |
-| --- | --- |
-| <img alt="The Week view: every project's bookings for the next seven days, with blocked time hatched" src="docs/images/week-light.png" width="560"> | <img alt="The menu bar app: load, warnings, what runs next and a Block next hour button" src="docs/images/menubar-light.png" width="260"> |
-
-| Jobs | My time |
-| --- | --- |
-| <img alt="The Jobs view: each job with its trigger, needs, priority and answer" src="docs/images/jobs-light.png" width="420"> | <img alt="The My time view: blocked time on a calendar" src="docs/images/mytime-light.png" width="420"> |
-
-The dashboard has Light, System and Dark themes.
-
 ## Architecture
 
-```text
- agents and scripts          you
-   rota add / wait /         dashboard (127.0.0.1:7420)
-   checkin / done            menu bar or tray, rota CLI
-          \                    /
-           v                  v
-       +-------------------------+       macOS tools or /proc
-       |       rota daemon       | <---- (machine readings)
-       |  HTTP API (local only)  |
-       |  gate: the planner      |
-       +-------------------------+ ----> desktop notifications
-                   |
-                   v
-                 SQLite
-      (one file in your user data folder)
+```mermaid
+flowchart TB
+    subgraph who["Who asks"]
+        direction LR
+        agents["Agents and scripts"]
+        hooks["Agent hooks"]
+        you["You"]
+    end
+    subgraph ways["Ways in"]
+        direction LR
+        cli["rota CLI"]
+        dash["Dashboard<br/>127.0.0.1:7420"]
+        bar["Menu bar on macOS<br/>Tray on Linux"]
+    end
+    subgraph daemon["rota daemon"]
+        direction LR
+        api["HTTP API<br/>local only"]
+        sched["Scheduler<br/>check-ins, bookings, cron"]
+        gate["Gate<br/>plans and answers"]
+        store[("SQLite")]
+    end
+    subgraph around["Around it"]
+        direction LR
+        sys["Machine readings<br/>macOS tools or /proc"]
+        notify["Notifications"]
+        pueue["pueue<br/>optional enforcer"]
+    end
+
+    agents --> cli
+    hooks --> cli
+    you --> dash
+    you --> bar
+    cli --> api
+    dash --> api
+    bar --> api
+    api --> sched
+    sched --> gate
+    gate --> store
+    sys --> sched
+    sched --> notify
+    sched -- "start, pause,<br/>resume, stop" --> pueue
 ```
 
 | Path                | What lives there                                                      |
