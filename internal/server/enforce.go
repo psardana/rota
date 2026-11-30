@@ -76,6 +76,9 @@ func (s *Service) enforceStatusLocked(set model.Settings, jobs []model.Job) Enfo
 		return st
 	}
 	st.Backend, st.OK, st.Error = s.enf.backend.Name(), s.enf.ok, s.enf.err
+	if !st.OK && st.Error == "" {
+		st.Error = "Rota is still checking pueue; ask again in a few seconds"
+	}
 	if v, ok := s.enf.backend.(interface{ Version() string }); ok && st.OK {
 		st.Version = v.Version()
 	}
@@ -472,7 +475,9 @@ func (s *Service) SessionEvent(ev enforce.SessionEvent) (enforce.SessionReply, e
 			return enforce.SessionReply{}, nil
 		}
 		j = model.Job{Name: fmt.Sprintf("%s session", ev.Tool), Tool: ev.Tool, Kind: model.KindSession, Dir: ev.Dir,
-			CPU: 1, RAMGB: 2, EstMin: 120, Priority: model.Normal,
+			// A session's own share is small: its heavy work is routed as jobs of
+			// their own, and what the agent itself uses is measured anyway.
+			CPU: 0.5, RAMGB: 0.5, EstMin: 120, Priority: model.Normal,
 			Enforce: &model.Enforcement{TaskID: -1, Session: ev.Session, ResumeAuto: set.Enforce.ResumeAuto,
 				Resume: enforce.ResumeCommand(ev.Tool, ev.Session, "Rota: the machine is free again. Continue where you left off.")}}
 		j.Project = projectName("", ev.Dir)
@@ -546,7 +551,7 @@ func (s *Service) SessionEvent(ev enforce.SessionEvent) (enforce.SessionReply, e
 			tell() // no backend: Rota can only advise
 			break
 		}
-		short := cmd
+		short := strings.TrimSpace(strings.SplitN(cmd, "\n", 2)[0]) // a heredoc's first line is enough
 		if len(short) > 60 {
 			short = short[:57] + "…"
 		}

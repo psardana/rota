@@ -46,10 +46,10 @@ func TestParseStatusShapes(t *testing.T) {
 
 func TestClassifier(t *testing.T) {
 	c := NewClassifier(nil)
-	heavy := []string{"go test ./...", "cd web && npm run build", "CGO_ENABLED=0 go build ./cmd/rota", "make", "make test",
-		"npx playwright test --trace off", "xcodebuild -scheme App test", "cargo test -q", "python3 -m pytest -x", "ffmpeg -i a.mov b.mp4",
-		"time go test ./internal/...", "docker build ."}
-	light := []string{"ls -la", "git status", "go version", "cat Makefile", "echo make", "npm install", "grep -rn test ."}
+	heavy := []string{"npx playwright test --trace off", "cd web && npm run e2e", "pnpm test:e2e", "xcodebuild -scheme App test",
+		"npx cypress run", "ffmpeg -i a.mov b.mp4", "time npx playwright test", "ollama run llama3"}
+	light := []string{"ls -la", "git status", "go test ./...", "go build ./cmd/rota", "make", "npm run build", "cargo test",
+		"xcodebuild -scheme App build", "python3 - <<'EOF'\nprint('npx playwright test')\nEOF", "echo ffmpeg"}
 	for _, s := range heavy {
 		if _, ok := c.Match(s); !ok {
 			t.Errorf("%q should be heavy", s)
@@ -64,7 +64,7 @@ func TestClassifier(t *testing.T) {
 	if _, ok := own.Match("bin/render scene.blend"); !ok {
 		t.Error("own pattern")
 	}
-	if _, ok := own.Match("go test ./..."); ok {
+	if _, ok := own.Match("npx playwright test"); ok {
 		t.Error("own patterns replace the built-in list")
 	}
 	if !AlreadyRouted("rota run --enforce -- make") || !AlreadyRouted("/Users/x/.local/bin/rota run --enforce --name a -- make") || AlreadyRouted("make") {

@@ -15,19 +15,13 @@ type Rule struct {
 }
 
 // DefaultRules are the commands the hooks send through Rota unless the
-// person lists their own patterns.
+// person lists their own patterns: browser and UI tests, and media or model
+// work. Builds and unit tests run as they are.
 var DefaultRules = []Rule{
-	{`^(go|gotestsum)\s+(test|build|vet)\b`, "go", 10, 4, 4},
-	{`^make(\s|$)`, "make", 15, 4, 4},
-	{`^(cargo)\s+(build|test|bench|clippy)\b`, "cargo", 15, 6, 6},
-	{`^(npm|pnpm|yarn|bun)\s+(run\s+)?(test|build|e2e|lint)\b`, "js", 10, 4, 4},
 	{`^(npx\s+)?playwright\s+test\b`, "browser tests", 20, 4, 6},
-	{`^(npx\s+)?(jest|vitest|cypress)\b`, "js tests", 10, 4, 4},
-	{`^(python3?\s+-m\s+)?pytest\b`, "pytest", 10, 4, 4},
-	{`^(xcodebuild|swift\s+(build|test))\b`, "xcode", 20, 8, 8},
-	{`^(\./)?(gradlew|gradle|mvn)\b`, "jvm build", 20, 6, 8},
-	{`^(bazel|bazelisk|cmake\s+--build|ninja)\b`, "build", 20, 8, 8},
-	{`^docker\s+(build|compose\s+(up|build))\b`, "docker", 20, 4, 6},
+	{`^(npm|pnpm|yarn|bun)\s+(run\s+)?(e2e|test:e2e|test:ui|test:browser)\b`, "browser tests", 20, 4, 6},
+	{`^(npx\s+)?(cypress|wdio|testcafe)\b`, "browser tests", 20, 4, 6},
+	{`^xcodebuild\b.*\btest\b`, "UI tests", 25, 8, 8},
 	{`^(ffmpeg|blender|whisper|ollama\s+run|llama-cli)\b`, "media or model", 30, 8, 8},
 }
 
@@ -64,9 +58,27 @@ var splitter = regexp.MustCompile(`&&|\|\||;|\||\n`)
 // envPrefix strips leading VAR=value assignments and a few wrappers.
 var envPrefix = regexp.MustCompile(`^((\w+=("[^"]*"|'[^']*'|\S*)\s+)|(time|nice|env|caffeinate(\s+-\w+)*)\s+)+`)
 
+var heredoc = regexp.MustCompile(`<<-?\s*['"]?(\w+)['"]?`)
+
+// stripHeredocs drops the bodies of here-documents, which are data, not commands.
+func stripHeredocs(command string) string {
+	lines := strings.Split(command, "\n")
+	var out []string
+	for i := 0; i < len(lines); i++ {
+		out = append(out, lines[i])
+		m := heredoc.FindStringSubmatch(lines[i])
+		if m == nil {
+			continue
+		}
+		for i++; i < len(lines) && strings.TrimSpace(lines[i]) != m[1]; i++ {
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
 // Match returns the first rule a part of the command line matches.
 func (c *Classifier) Match(command string) (Rule, bool) {
-	for _, part := range splitter.Split(command, -1) {
+	for _, part := range splitter.Split(stripHeredocs(command), -1) {
 		part = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(part), "("))
 		part = envPrefix.ReplaceAllString(part, "")
 		if strings.HasPrefix(part, "cd ") {

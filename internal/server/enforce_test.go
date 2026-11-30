@@ -210,16 +210,19 @@ func TestSessionHooks(t *testing.T) {
 	}
 
 	pre := ev
-	pre.Event, pre.Command = enforce.EventPre, "ls -la"
-	if r, _ := s.SessionEvent(pre); r.Action != enforce.ActPass {
-		t.Fatalf("light commands pass: %+v", r)
+	pre.Event = enforce.EventPre
+	for _, c := range []string{"ls -la", "go test ./...", "make"} {
+		pre.Command = c
+		if r, _ := s.SessionEvent(pre); r.Action != enforce.ActPass {
+			t.Fatalf("%q runs as it is: %+v", c, r)
+		}
 	}
-	pre.Command = "go test ./..."
+	pre.Command = "npx playwright test"
 	r, _ = s.SessionEvent(pre)
 	if r.Action != enforce.ActRoute || r.Route == nil || r.Route.Parent != j.ID || r.JobID != j.ID {
 		t.Fatalf("heavy commands are routed: %+v", r)
 	}
-	pre.Command = "rota run --enforce -- go test ./..."
+	pre.Command = "rota run --enforce -- npx playwright test"
 	if r, _ := s.SessionEvent(pre); r.Action != enforce.ActPass {
 		t.Fatal("never routed twice")
 	}
@@ -236,9 +239,9 @@ func TestSessionHooks(t *testing.T) {
 	if r, _ := s.SessionEvent(post); r.Context != "" {
 		t.Fatal("the same advice is given once")
 	}
-	pre.Command = "make"
+	pre.Command = "npm run e2e"
 	if r, _ := s.SessionEvent(pre); r.Action != enforce.ActDeny {
-		t.Fatalf("a 15 min build cannot finish before the block: %+v", r)
+		t.Fatalf("20 min of browser tests cannot finish before the block: %+v", r)
 	}
 
 	// The agent ends its turn: the session is paused and will be resumed.

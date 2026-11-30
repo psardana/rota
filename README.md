@@ -312,9 +312,9 @@ rota hooks install claude-code
 ```
 
 With the hooks in place, each session shows up as a job. Heavy commands it
-runs (builds, test suites, browser tests, renders; see the built-in list in
-`internal/enforce/classify.go`, or set your own patterns) go through
-`rota run --enforce`. A heavy command that would run into your blocked time is
+runs (browser and UI tests, renders and other media or model work; see the
+built-in list in `internal/enforce/classify.go`, or set your own patterns) go
+through `rota run --enforce`. Builds and unit tests run as they are. A heavy command that would run into your blocked time is
 turned away with the reason, so the agent can do something else. Before your
 time starts, the session is told to reach a safe stopping point and end its
 turn. Afterwards, Rota resumes it with the tool's resume command
