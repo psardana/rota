@@ -42,9 +42,12 @@ Rota gives the machine a schedule:
 
 By default Rota is a **gatekeeper, not a runner**. It never starts, pauses or
 kills a process. Each agent runs its own job and checks in. That keeps Rota
-small, and it works with any tool that can run a shell command. If you want Rota
-to hold jobs to the plan itself, an optional
-[enforcer mode](#enforcer-mode-optional) is on the way.
+small, and it works with any tool that can run a shell command.
+
+If you want Rota to hold jobs to the plan itself, turn on the optional
+[enforcer mode](#enforcer-mode-optional). Rota then runs plain commands through
+pueue and can pause, resume or stop them, and hooks let live agent sessions wrap
+up and resume around your time.
 
 **Platforms:** macOS and [Linux](#linux).
 
@@ -381,17 +384,6 @@ Rota listens only on `127.0.0.1`, answers only requests addressed to this machin
 and refuses changes that come from other web pages. Nothing leaves your machine.
 
 ## Roadmap
-
-**In progress**
-
-- **Enforcer mode (optional).** Gatekeeper mode stays the default. Plain commands
-  can opt in with `--enforce` and run through [pueue](https://github.com/Nukesor/pueue),
-  so Rota can pause, resume or stop them itself. pueue is a separate install that
-  Rota never does for you. Live agent sessions get hooks, starting with Claude
-  Code, that route their heavy commands through Rota, plus a cooperative wrap-up
-  and resume around your blocked time.
-
-**Next**
 
 - **A dedicated job machine.** Run Rota on an always-on Mac mini that does the
   heavy work while your laptop stays free.
