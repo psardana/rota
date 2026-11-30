@@ -148,11 +148,8 @@ minutes after its estimate has passed is marked lost, and its share is released.
 Rota knows the tools `claude` (Claude Code), `codex`, `opencode`, `gemini` and
 `script` by name. Any other name works too.
 
-To have an agent use Rota on its own, add a line like this to the project's
-agent instructions:
-
-> Before running tests, builds or anything else heavy, announce it with `rota add`,
-> wait for a go with `rota wait`, check in with `rota checkin`, and finish with `rota done`.
+To have your coding agents do this on their own, give them the
+[instructions for coding agents](#instructions-for-coding-agents) below.
 
 ### Booking the week ahead
 
@@ -180,6 +177,53 @@ rota feed                            # what Rota decided, and why
 ```
 
 `rota help` lists every command and option.
+
+## Instructions for coding agents
+
+Agents follow Rota best when every project tells them to. Paste this into your
+agent's global instructions file, and change the defaults to suit you:
+
+````markdown
+## Heavy work goes through Rota
+
+This machine is shared by several agents and by me. Rota (`rota help`) decides
+whose turn it is. Anything heavy, such as test suites, builds, browser or UI
+tests, renders, benchmarks or large migrations, must go through Rota.
+
+- **Book known work a week ahead.** Recurring or planned jobs for this project
+  go in with `rota book --project <project> --name "<what>" --at "<time>"` or
+  `--cron "<schedule>"`, with `--est`, `--cpu` and `--ram` estimates. Check the
+  plan with `rota week --project <project>`.
+- **Announce ad-hoc jobs and wait for a go.** Run
+  `id=$(rota add --name "<project>: <what>" --est <time> --cpu <cores> --ram <GB>)`,
+  then `rota wait "$id"`. Never start heavy work before Rota says go.
+- **Check in while running.** Run `rota checkin "$id"` every few minutes. Exit
+  code 0 means continue. 10 means wrap up by the time given, and 11 means pause.
+- **Stop cleanly when told.** On wrap up or pause, reach a safe point, save
+  your state, run `rota done "$id" --paused` and tell me where you stopped.
+  Otherwise, finish with `rota done "$id"`, or `--failed --note "<why>"`.
+- **My blocked time always wins.** Never work around a wait, a wrap up or a
+  pause, and never change my blocks or priorities yourself.
+- **Prefer enforcement for plain commands.** Run heavy commands with
+  `rota run --enforce --name "<project>: <what>" --est <time> -- <command>`, so
+  Rota can pause and resume them. If this tool has Rota hooks installed, let the
+  hooks route heavy commands and follow what they say.
+- **Ask when unsure.** If you can't tell whether something is heavy, or Rota's
+  answer seems wrong, ask me instead of guessing.
+````
+
+Where each tool reads global instructions:
+
+| Tool        | File                                                                                   |
+| ----------- | -------------------------------------------------------------------------------------- |
+| Claude Code | `~/.claude/CLAUDE.md` for every project, or `CLAUDE.md` in a repo                      |
+| Codex       | `~/.codex/AGENTS.md` for every project, or `AGENTS.md` in a repo                       |
+| OpenCode    | `~/.config/opencode/AGENTS.md` for every project, or `AGENTS.md` in a repo             |
+| Gemini CLI  | `~/.gemini/GEMINI.md` for every project, or `GEMINI.md` in a repo                      |
+
+Instructions are a request, not a guarantee. For Claude Code, the
+[hooks](#enforcer-mode-optional) route heavy commands through Rota even when
+the agent forgets.
 
 ## Linux
 
