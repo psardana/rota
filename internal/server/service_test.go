@@ -89,11 +89,10 @@ func TestBlockMovesWaitingJobs(t *testing.T) {
 
 func TestRepeatingJobComesBack(t *testing.T) {
 	s, clock := newService(t)
-	*clock = time.Date(2026, 11, 30, 2, 0, 0, 0, time.Local)
+	*clock = time.Date(2026, 11, 30, 1, 0, 0, 0, time.Local)
 	j := model.Job{Name: "e2e", CPU: 1, RAMGB: 1, EstMin: 30, Triggers: []model.Trigger{{Kind: model.TriggerCron, Cron: "0 2 * * *"}}}
 	j, _ = s.st.AddJob(j)
-	j.CreatedAt = clock.Add(-time.Hour)
-	_ = s.st.SaveJob(j)
+	*clock = clock.Add(time.Hour)
 	a, _ := s.Ask(j.ID)
 	if a.Decision.Verdict != gate.Go {
 		t.Fatalf("cron due now, want go: %+v", a.Decision)

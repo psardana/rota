@@ -42,6 +42,7 @@ type Service struct {
 func New(st *store.Store) *Service {
 	s := &Service{st: st, notify: notify.Send, now: time.Now,
 		warnedRisk: map[int64]string{}, toldAdvice: map[int64]string{}, blockStarted: map[string]bool{}}
+	st.Now = func() time.Time { return s.now() }
 	s.static = sysinfo.Static()
 	s.machine = s.static
 	return s

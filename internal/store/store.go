@@ -21,6 +21,16 @@ var ErrNotFound = errors.New("not found")
 type Store struct {
 	db *sql.DB
 	mu sync.Mutex // serialises writes; SQLite allows one writer
+	// Now is the store's clock for timestamps. The server points it at its
+	// own clock, so tests that move time see consistent records.
+	Now func() time.Time
+}
+
+func (s *Store) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
 }
 
 const schema = `
@@ -184,7 +194,7 @@ func scanJob(r scanner) (model.Job, error) {
 func (s *Store) AddJob(j model.Job) (model.Job, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	now := time.Now()
+	now := s.now()
 	j.CreatedAt, j.UpdatedAt = now, now
 	if j.State == "" {
 		j.State = model.StateWaiting
@@ -227,7 +237,7 @@ func nonNilT(t []model.Trigger) []model.Trigger {
 func (s *Store) SaveJob(j model.Job) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	j.UpdatedAt = time.Now()
+	j.UpdatedAt = s.now()
 	usage, _ := json.Marshal(nonNil(j.Usage))
 	triggers, _ := json.Marshal(nonNilT(j.Triggers))
 	res, err := s.db.Exec(`UPDATE jobs SET name=?, tool=?, kind=?, detail=?, dir=?, project=?, planned=?, priority=?, cpu=?, ram_gb=?, gpu=?, est_min=?,
@@ -259,7 +269,7 @@ func (s *Store) Jobs(active bool) ([]model.Job, error) {
 	args := []any{}
 	if !active {
 		q += ` OR updated_at >= ?`
-		args = append(args, ts(time.Now().Add(-7*24*time.Hour)))
+		args = append(args, ts(s.now().Add(-7*24*time.Hour)))
 	}
 	q += ` ORDER BY id`
 	rows, err := s.db.Query(q, args...)
@@ -282,7 +292,7 @@ func (s *Store) Jobs(active bool) ([]model.Job, error) {
 func (s *Store) AddBlock(b model.Block) (model.Block, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b.CreatedAt = time.Now()
+	b.CreatedAt = s.now()
 	res, err := s.db.Exec(`INSERT INTO blocks (label, start_at, end_at, weekly, created_at) VALUES (?,?,?,?,?)`,
 		b.Label, ts(b.Start), ts(b.End), b.Weekly, ts(b.CreatedAt))
 	if err != nil {
@@ -323,7 +333,7 @@ func (s *Store) DeleteBlock(id int64) error {
 // Blocks lists blocked time that still matters: weekly ones, and one-off ones not yet over.
 func (s *Store) Blocks() ([]model.Block, error) {
 	rows, err := s.db.Query(`SELECT id, label, start_at, end_at, weekly, created_at FROM blocks WHERE weekly = 1 OR end_at >= ? ORDER BY start_at`,
-		ts(time.Now().Add(-24*time.Hour)))
+		ts(s.now().Add(-24*time.Hour)))
 	if err != nil {
 		return nil, err
 	}
@@ -375,7 +385,7 @@ func (s *Store) AddEvent(e model.Event) (model.Event, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if e.At.IsZero() {
-		e.At = time.Now()
+		e.At = s.now()
 	}
 	if e.Level == "" {
 		e.Level = "info"
@@ -456,7 +466,7 @@ func (s *Store) EnsureProject(name, dir string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err := s.db.Exec(`INSERT INTO projects (name, dir, created_at) VALUES (?,?,?) ON CONFLICT(name) DO UPDATE SET dir = CASE WHEN projects.dir = '' THEN excluded.dir ELSE projects.dir END`,
-		name, dir, ts(time.Now()))
+		name, dir, ts(s.now()))
 	return err
 }
 
