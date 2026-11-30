@@ -1,0 +1,45 @@
+name: Release
+
+# Push a tag like v0.2.0 to build the binaries and the menu bar app and
+# publish them as a GitHub release.
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test ./...
+      - name: Build
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          mkdir -p dist
+          for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
+            os="${target%/*}"; arch="${target#*/}"
+            dir="rota_${VERSION}_${os}_${arch}"
+            mkdir -p "build/$dir"
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath \
+              -ldflags "-s -w -X main.version=${VERSION}" -o "build/$dir/rota" ./cmd/rota
+            cp LICENSE README.md "build/$dir/"
+            if [ "$os" = linux ]; then mkdir -p "build/$dir/linux" && cp linux/*.desktop "build/$dir/linux/"; fi
+            tar -C build -czf "dist/$dir.tar.gz" "$dir"
+          done
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" macos/Info.plist
+          make menubar
+          ditto -c -k --keepParent build/Rota.app "dist/Rota_${VERSION}_macos.zip"
+          (cd dist && shasum -a 256 * > checksums.txt)
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" dist/* --title "Rota $TAG" --generate-notes --verify-tag

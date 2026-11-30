@@ -27,6 +27,7 @@
   <a href="#why-rota">Why</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#install">Install</a> ·
+  <a href="#connect-your-agents">Connect your agents</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#instructions-for-coding-agents">Agent instructions</a> ·
   <a href="#enforcer-mode-optional">Enforcer mode</a> ·
@@ -123,9 +124,30 @@ An answer takes into account:
 
 ## Install
 
-You need Go 1.27 or later. No C compiler is needed: the SQLite driver is pure Go.
-On macOS you also need macOS 14 or later and the Xcode command line tools for the
-menu bar app. On Linux, see [Linux](#linux).
+**One line** (macOS 14+ on Apple silicon or Intel, or Linux with systemd):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/psardana/rota/main/install.sh | sh
+```
+
+It downloads the latest release, checks its checksum, puts `rota` in
+`~/.local/bin`, starts the background service (launchd or systemd) and, on
+macOS, adds the menu bar app to `~/Applications`. Read
+[install.sh](install.sh) first if you like; it is short.
+
+**Homebrew:**
+
+```sh
+brew tap psardana/rota https://github.com/psardana/rota
+brew install rota
+rota service install
+```
+
+**Go:** `go install github.com/psardana/rota/cmd/rota@latest`, then
+`rota service install`.
+
+**From source** (Go 1.27 or later; no C compiler needed, the SQLite driver is
+pure Go; on macOS also the Xcode command line tools for the menu bar app):
 
 ```sh
 git clone https://github.com/psardana/rota.git
@@ -133,13 +155,10 @@ cd rota
 make install
 ```
 
-`make install` does three things:
-
-1. Builds `rota` into `~/.local/bin`.
-2. Registers the daemon with launchd, so it runs in the background and starts at login.
-3. Puts the menu bar app in `~/Applications` and opens it.
-
-On Linux it sets up a systemd user service and a tray icon instead; see [Linux](#linux).
+`make install` builds `rota` into `~/.local/bin`, registers the daemon with
+launchd so it runs in the background and starts at login, and puts the menu
+bar app in `~/Applications`. On Linux it sets up a systemd user service and a
+tray icon instead; see [Linux](#linux).
 
 Then open the dashboard at http://127.0.0.1:7420:
 
@@ -147,8 +166,41 @@ Then open the dashboard at http://127.0.0.1:7420:
 rota open
 ```
 
-To remove everything, run `make uninstall`. Your data stays in
+To remove everything, run `rota service uninstall` and delete `rota` (or
+`make uninstall` from a source checkout). Your data stays in
 `~/Library/Application Support/Rota`.
+
+## Connect your agents
+
+Rota speaks [MCP](https://modelcontextprotocol.io), so agents can announce,
+ask, check in and book work as tool calls (`rota_announce`, `rota_ask`,
+`rota_checkin`, `rota_done`, `rota_book`, `rota_week`, `rota_status`,
+`rota_cancel`) instead of shell commands.
+
+**Claude Code:** install the plugin. It adds the MCP tools, a skill that tells
+the agent when to use them, and the [hooks](#enforcer-mode-optional) that
+route heavy commands and wrap sessions up before your blocked time.
+
+```text
+/plugin marketplace add psardana/rota
+/plugin install rota@rota
+```
+
+Or add only the MCP server: `claude mcp add rota -- rota mcp`.
+
+**Codex:** `codex mcp add rota -- rota mcp`
+
+**Gemini CLI:** `gemini mcp add rota rota mcp`
+
+**OpenCode:** add this to `opencode.json`:
+
+```json
+{ "mcp": { "rota": { "type": "local", "command": ["rota", "mcp"], "enabled": true } } }
+```
+
+Any other MCP client: run `rota mcp` as a stdio server. Tools that can't
+use MCP use the CLI below, and every agent follows Rota best with the
+[instructions for coding agents](#instructions-for-coding-agents).
 
 ## Quick start
 
@@ -305,9 +357,10 @@ Commands that send work outside their process group (`nohup`, `setsid`,
 pausing or stopping them would miss those processes.
 
 **Live agent sessions are never frozen.** Instead, hooks let them work with
-Rota. Claude Code is the first tool supported. This adds the hooks to
-`~/.claude/settings.json` and keeps a `.bak` copy. Use `rota hooks print claude-code`
-to see them first.
+Rota. Claude Code is the first tool supported. The
+[Claude Code plugin](#connect-your-agents) brings the hooks with it. Without the
+plugin, this adds them to `~/.claude/settings.json` and keeps a `.bak` copy. Use
+`rota hooks print claude-code` to see them first.
 
 ```sh
 rota hooks install claude-code
@@ -443,8 +496,7 @@ and refuses changes that come from other web pages. Nothing leaves your machine.
 
 - **A dedicated job machine.** Run Rota on an always-on Mac mini that does the
   heavy work while your laptop stays free.
-- **Easier install.** Prebuilt releases and a Homebrew formula.
-- **More agent hooks** beyond the first one.
+- **More agent hooks** beyond Claude Code, for tools that offer them.
 - **GPU readings confirmed on real NVIDIA and AMD machines**, and **Windows** support.
 
 Ideas and opinions are welcome in [issues](../../issues).
