@@ -1,0 +1,16 @@
+{
+  "name": "rota",
+  "version": "0.1.0",
+  "description": "Connects Claude Code to Rota, the local gatekeeper that shares one machine between coding agents, scripts and you. Needs the rota command installed and running.",
+  "author": { "name": "Piyush Sardana", "url": "https://github.com/psardana" },
+  "homepage": "https://github.com/psardana/rota",
+  "repository": "https://github.com/psardana/rota",
+  "license": "MIT",
+  "keywords": ["scheduler", "resources", "gatekeeper", "mcp", "hooks"],
+  "mcpServers": {
+    "rota": {
+      "command": "sh",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/rota.sh", "mcp"]
+    }
+  }
+}

@@ -81,6 +81,7 @@ Every `rota` command, grouped by who uses it. `rota help` prints the same list.
 | `rota hooks print claude-code` | Prints the hook settings for Claude Code. |
 | `rota hooks install claude-code [--settings PATH]` | Adds the hooks to Claude Code's settings. |
 | `rota hooks uninstall claude-code [--settings PATH]` | Removes them. |
+| `rota mcp` | Runs an MCP server on stdin and stdout for agent tools, e.g. `claude mcp add rota -- rota mcp`. |
 
 ## The daemon
 

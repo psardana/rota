@@ -33,7 +33,8 @@ import (
 	"github.com/psardana/rota/web"
 )
 
-const version = "0.1.0"
+// version is set at release time with -ldflags "-X main.version=…".
+var version = "0.1.0"
 
 // Exit codes agents can branch on.
 const (
@@ -77,6 +78,9 @@ You:
   rota block ls | block rm ID
   rota usage set TOOL PERCENT [--resets TIME] | usage
   rota priority ID low|normal|high|urgent
+
+Agent tools:
+  rota mcp                            an MCP server on stdin/stdout, e.g. claude mcp add rota -- rota mcp
 
 The daemon:
   rota daemon [--port 7420] [--db PATH]
@@ -144,6 +148,8 @@ func main() {
 		code = cmdHook(args)
 	case "hooks":
 		code = cmdHooks(args)
+	case "mcp":
+		code = cmdMCP(args)
 	case "service":
 		code = cmdService(args)
 	case "tray":

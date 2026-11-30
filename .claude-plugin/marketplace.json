@@ -1,0 +1,17 @@
+{
+  "name": "rota",
+  "owner": { "name": "Piyush Sardana", "url": "https://github.com/psardana" },
+  "metadata": {
+    "description": "Rota decides when coding agents and scripts may use one machine's CPU, memory and GPU."
+  },
+  "plugins": [
+    {
+      "name": "rota",
+      "source": "./integrations/claude-code",
+      "description": "Connects Claude Code to Rota: heavy commands wait their turn, sessions wrap up before your blocked time, and the agent can announce, check in and book work through MCP tools.",
+      "category": "productivity",
+      "homepage": "https://github.com/psardana/rota",
+      "license": "MIT"
+    }
+  ]
+}
