@@ -229,8 +229,10 @@ agent's global instructions file, and change the defaults to suit you:
 ## Heavy work goes through Rota
 
 This machine is shared by several agents and by me. Rota (`rota help`) decides
-whose turn it is. Anything heavy, such as test suites, builds, browser or UI
-tests, renders, benchmarks or large migrations, must go through Rota.
+whose turn it is. Anything heavy, such as browser or UI tests, renders, video
+or audio work, model runs, benchmarks, large migrations or long agent runs,
+must go through Rota. Ordinary builds and unit test suites are not heavy and
+run as they are.
 
 - **Book known work a week ahead.** Recurring or planned jobs for this project
   go in with `rota book --project <project> --name "<what>" --at "<time>"` or
@@ -314,8 +316,9 @@ rota hooks install claude-code
 With the hooks in place, each session shows up as a job. Heavy commands it
 runs (browser and UI tests, renders and other media or model work; see the
 built-in list in `internal/enforce/classify.go`, or set your own patterns) go
-through `rota run --enforce`. Builds and unit tests run as they are. A heavy command that would run into your blocked time is
-turned away with the reason, so the agent can do something else. Before your
+through `rota run --enforce`. Builds and unit tests run as they are. A heavy
+command that would run into your blocked time is turned away with the reason,
+so the agent can do something else. Before your
 time starts, the session is told to reach a safe stopping point and end its
 turn. Afterwards, Rota resumes it with the tool's resume command
 (`claude --resume <session> -p …`) through pueue. The hooks keep Claude Code's
