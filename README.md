@@ -7,6 +7,8 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/psardana/rota/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/psardana/rota/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/psardana/rota/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/psardana/rota"></a>
   <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-black">
   <img alt="Linux" src="https://img.shields.io/badge/Linux-systemd-black">
   <img alt="Go 1.27" src="https://img.shields.io/badge/Go-1.27-00ADD8">
@@ -33,6 +35,7 @@
   <a href="#enforcer-mode-optional">Enforcer mode</a> ·
   <a href="#linux">Linux</a> ·
   <a href="#architecture">Architecture</a> ·
+  <a href="#faq">FAQ</a> ·
   <a href="#contributing">Contributing</a>
 </p>
 
@@ -61,7 +64,7 @@ in the middle of your video call.
 
 Rota gives the machine a schedule:
 
-- **Agents ask before they start.** Rota answers *go* or *wait until 23:10*.
+- **Agents ask before they start.** Rota answers *go* or *wait until 10:10*.
 - **Your time wins.** Block an hour and running jobs are asked to wrap up first.
 - **Higher priority goes first**, and lower jobs slip in only where they fit.
 - **Projects book known work a week ahead**, so there are fewer surprises.
@@ -81,20 +84,16 @@ up and resume around your time.
 
 ## How it works
 
-```mermaid
-sequenceDiagram
-    participant A as Agent or script
-    participant R as Rota daemon
-    A->>R: rota add (name, priority, cores, RAM, estimate)
-    R-->>A: job id
-    A->>R: rota wait ID
-    R-->>A: go
-    loop every few minutes
-        A->>R: rota checkin ID
-        R-->>A: continue / wrap up by 13:45 / pause
-    end
-    A->>R: rota done ID
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/rota-agent-loop-dark.png">
+    <img alt="Sequence diagram: an agent announces a job, asks and is told to wait until 10:10, later gets a go, checks in every few minutes, and is told to wrap up by 14:00 when you block 14:00 to 16:00; it then reports done or paused" src="docs/images/rota-agent-loop.png" width="860">
+  </picture>
+</p>
+
+This is the default mode: Rota only answers, and the agent starts and stops its
+own work. With the optional [enforcer mode](#enforcer-mode-optional), Rota
+starts, pauses and resumes plain commands itself.
 
 Every answer is also an exit code, so a shell script can act on it without
 parsing output:
@@ -102,9 +101,9 @@ parsing output:
 | Answer             | Exit code | What the agent does                                  |
 | ------------------ | :-------: | ---------------------------------------------------- |
 | `go`               |    `0`    | Start now.                                           |
-| `wait until 23:10` |   `75`    | Ask again later. `rota wait` does this for you.      |
+| `wait until 10:10` |   `75`    | Ask again later. `rota wait` does this for you.      |
 | `continue`         |    `0`    | Keep going.                                          |
-| `wrap up by 13:45` |   `10`    | Stop at a safe point by then, then `rota done ID --paused`. |
+| `wrap up by 14:00` |   `10`    | Stop at a safe point by then, then `rota done ID --paused`. |
 | `pause`            |   `11`    | Stop at the next safe point, then `rota done ID --paused`.  |
 
 An answer takes into account:
@@ -345,6 +344,13 @@ rota enforce
 rota run --enforce --name "api-server: full test suite" --est 40m --cpu 6 --ram 8 -- make test-all
 ```
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/rota-enforcer-dark.png">
+    <img alt="Sequence diagram of enforcer mode: rota run --enforce hands the command to Rota, which holds it in pueue, starts it when the plan says go, pauses it at 14:00 when you block 14:00 to 16:00, resumes it at 16:00, and rota run exits with the command's own status" src="docs/images/rota-enforcer.png" width="860">
+  </picture>
+</p>
+
 Rota holds the command in pueue's `heavy` group (with a parallel limit, set
 under Settings) and starts it when the plan says go. When your blocked time
 or a higher-priority job needs the machine, Rota pauses it there and then, and
@@ -385,12 +391,13 @@ CPU or large memory), never the agent itself, and tells you which ones.
 ## Linux
 
 Rota runs on Linux with systemd (Ubuntu, Debian, Fedora, Arch and most others).
+The [one-line install](#install) works there too. From a source checkout:
 
 ```sh
 make install
 ```
 
-That builds `rota` into `~/.local/bin`, installs a systemd user service
+Either way, `rota` goes into `~/.local/bin`, with a systemd user service
 (`~/.config/systemd/user/rota.service`) that starts at login, adds a "Rota"
 launcher that opens the dashboard, and starts the tray icon now and at login.
 To keep Rota running from boot on a machine nobody logs in to, run
@@ -417,48 +424,12 @@ an NVIDIA or AMD machine, please report what `rota status` shows.
 
 ## Architecture
 
-```mermaid
-flowchart TB
-    subgraph who["Who asks"]
-        direction LR
-        agents["Agents and scripts"]
-        hooks["Agent hooks"]
-        you["You"]
-    end
-    subgraph ways["Ways in"]
-        direction LR
-        cli["rota CLI"]
-        dash["Dashboard<br/>127.0.0.1:7420"]
-        bar["Menu bar on macOS<br/>Tray on Linux"]
-    end
-    subgraph daemon["rota daemon"]
-        direction LR
-        api["HTTP API<br/>local only"]
-        sched["Scheduler<br/>check-ins, bookings, cron"]
-        gate["Gate<br/>plans and answers"]
-        store[("SQLite")]
-    end
-    subgraph around["Around it"]
-        direction LR
-        sys["Machine readings<br/>macOS tools or /proc"]
-        notify["Notifications"]
-        pueue["pueue<br/>optional enforcer"]
-    end
-
-    agents --> cli
-    hooks --> cli
-    you --> dash
-    you --> bar
-    cli --> api
-    dash --> api
-    bar --> api
-    api --> sched
-    sched --> gate
-    gate --> store
-    sys --> sched
-    sched --> notify
-    sched -- "start, pause,<br/>resume, stop" --> pueue
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/rota-architecture-dark.png">
+    <img alt="Architecture diagram: agents and scripts reach the Rota daemon on 127.0.0.1:7420 through the rota CLI, rota mcp or Claude Code hooks; the daemon keeps jobs, blocks and activity in SQLite, reads the machine's CPU, RAM and GPU, serves the dashboard and menu bar, and can drive pueue in optional enforcer mode" src="docs/images/rota-architecture.png" width="860">
+  </picture>
+</p>
 
 | Path                | What lives there                                                      |
 | ------------------- | --------------------------------------------------------------------- |
@@ -491,6 +462,34 @@ flowchart TB
 
 Rota listens only on `127.0.0.1`, answers only requests addressed to this machine,
 and refuses changes that come from other web pages. Nothing leaves your machine.
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
+## FAQ
+
+**Why not `nice`, cgroups or systemd slices?** Those share the CPU among
+processes that are already running. Rota decides whether a job should start at
+all, and when it should stop, based on memory, the GPU, your blocked time and
+priorities. Memory is the main reason: two jobs that each need 10 GB on a 16 GB
+machine don't just get slower under `nice`, they swap or get killed. You can
+still run a job Rota let through under `nice`.
+
+**Why not just a job queue like pueue?** A queue runs commands for you. An
+agent session isn't one command: it runs many and has to stop at a sensible
+point, which the agent knows better than a scheduler. So by default Rota only
+answers. For plain commands, [enforcer mode](#enforcer-mode-optional) does use
+pueue underneath.
+
+**What stops an agent from ignoring Rota?** In the default mode, nothing: it's a
+request, like the [instructions](#instructions-for-coding-agents) you give it.
+For Claude Code, the hooks send heavy commands through Rota even when the agent
+forgets, turn away a heavy command that would run into your blocked time, and,
+a few minutes past a wrap-up time, stop the session's heavy child processes
+(never the agent itself).
+
+**Does it work with my tool?** Anything that speaks MCP can use `rota mcp`, and
+anything that can run a shell command can use the CLI and its exit codes.
+
+**Windows?** Not yet. macOS 14+ and Linux with systemd.
 
 ## Roadmap
 
