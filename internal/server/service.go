@@ -34,6 +34,7 @@ type Service struct {
 	warnedRisk   map[int64]string
 	toldAdvice   map[int64]string
 	blockStarted map[string]bool
+	prunedAt     time.Time
 
 	enf enforcer // enforcer mode; off until SetEnforcer is called
 }
@@ -335,7 +336,9 @@ func (s *Service) finishLocked(id int64, result, note string) (Answer, error) {
 		if j.Repeats() {
 			j.State = model.StateWaiting
 		}
-		s.event("info", "finished", j.ID, fmt.Sprintf("%s finished%s.", j.Name, took), false)
+		if j.Kind != model.KindSession { // sessions come and go all day; the Jobs tab shows them
+			s.event("info", "finished", j.ID, fmt.Sprintf("%s finished%s.", j.Name, took), false)
+		}
 	case "failed":
 		j.LastDoneAt, j.FinishedAt, j.LastResult = now, now, "failed"
 		j.State = model.StateFailed
@@ -353,6 +356,9 @@ func (s *Service) finishLocked(id int64, result, note string) (Answer, error) {
 	delete(s.toldAdvice, j.ID)
 	if err := s.st.SaveJob(j); err != nil {
 		return Answer{}, err
+	}
+	if j.Kind == model.KindSession && j.State != model.StatePaused {
+		s.cancelHeldLocked(j)
 	}
 	r, _, err := s.plan()
 	if err != nil {
@@ -379,6 +385,29 @@ func (s *Service) Cancel(id int64) (model.Job, error) {
 	}
 	s.event("info", "cancelled", j.ID, j.Name+" was cancelled.", false)
 	return j, nil
+}
+
+// cancelHeldLocked cancels the commands a session routed through Rota that
+// are still waiting to start: nobody is left to use their output.
+func (s *Service) cancelHeldLocked(session model.Job) {
+	jobs, err := s.st.Jobs(true)
+	if err != nil {
+		return
+	}
+	n := 0
+	for _, c := range jobs {
+		if c.State != model.StateWaiting || c.Enforce == nil || c.Enforce.ParentJob != session.ID {
+			continue
+		}
+		c.State, c.FinishedAt, c.LastResult = model.StateCancelled, s.now(), "cancelled"
+		s.enforceCancelLocked(&c)
+		if s.st.SaveJob(c) == nil {
+			n++
+		}
+	}
+	if n > 0 {
+		s.event("info", "cancelled", session.ID, fmt.Sprintf("%s ended, so %d of its commands that were still waiting were cancelled.", session.Name, n), false)
+	}
 }
 
 // SetPriority changes a job's priority.
@@ -506,6 +535,9 @@ func (s *Service) SaveSettings(set model.Settings) error {
 	}
 	if set.RAMReserveGB < 0 || set.CheckinMin <= 0 || set.LostAfterMin < set.CheckinMin || set.WrapUpMin < 0 || set.PreemptWaitMin < 0 {
 		return errors.New("check the numbers: check-in above zero, and lost-after at least the check-in")
+	}
+	if set.KeepDays < 1 || set.KeepDays > 3650 {
+		return errors.New("keep finished jobs and activity for 1 to 3650 days")
 	}
 	if err := checkEnforceSettings(&set.Enforce); err != nil {
 		return err
@@ -773,7 +805,17 @@ func (s *Service) noticeLocked() {
 				j.LastDoneAt = now
 			}
 			_ = s.st.SaveJob(j)
+			if j.Kind == model.KindSession && j.State == model.StateLost {
+				s.cancelHeldLocked(j)
+			}
 			s.event("warn", "lost", j.ID, fmt.Sprintf("%s has not checked in for %s. Its share of the machine was released.", j.Name, human(now.Sub(last))), true)
+		}
+	}
+	// Finished jobs and old activity are deleted after the days in the settings.
+	if now.Sub(s.prunedAt) >= time.Hour {
+		s.prunedAt = now
+		if _, _, err := s.st.Prune(now.Add(-time.Duration(set.KeepDays) * 24 * time.Hour)); err != nil {
+			log.Printf("prune: %v", err)
 		}
 	}
 	r, jobs, err := s.plan()

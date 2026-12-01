@@ -94,6 +94,7 @@ h2 { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
 .card-head.pad { padding: 22px 24px 0; }
 .card-head .btn { margin-left: auto; }
 .card-head .seg { align-self: center; }
+.card-head .jobs-toggle { margin-left: auto; align-self: center; }
 .split { display: flex; flex-wrap: wrap; gap: 20px; }
 .split > .card, .split > .chart-card { flex: 999 1 620px; min-width: 0; }
 .side { flex: 1 1 320px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }

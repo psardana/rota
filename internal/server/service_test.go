@@ -196,3 +196,26 @@ func TestEmptySnapshotHasLists(t *testing.T) {
 		t.Fatalf("an empty Rota must still send empty lists: %+v", snap)
 	}
 }
+
+func TestPruneAfterKeepDays(t *testing.T) {
+	s, clock := newService(t)
+	old, _ := s.Announce(model.Job{Name: "old", EstMin: 5}, false)
+	_, _ = s.Cancel(old.Job.ID)
+	waiting, _ := s.Announce(model.Job{Name: "waiting", EstMin: 5, Triggers: []model.Trigger{{Kind: model.TriggerAt, At: clock.Add(30 * 24 * time.Hour)}}}, false)
+	*clock = clock.Add(8 * 24 * time.Hour)
+	s.noticeLocked()
+	if _, err := s.st.Job(old.Job.ID); err != store.ErrNotFound {
+		t.Fatalf("a job finished 8 days ago is deleted: %v", err)
+	}
+	if _, err := s.st.Job(waiting.Job.ID); err != nil {
+		t.Fatalf("waiting jobs stay: %v", err)
+	}
+	if evs, _ := s.st.Events(50, 0); len(evs) != 0 {
+		t.Fatalf("old activity is deleted, %d left", len(evs))
+	}
+	set, _ := s.st.Settings()
+	set.KeepDays = 0
+	if s.SaveSettings(set) == nil {
+		t.Fatal("keep days must be at least 1")
+	}
+}

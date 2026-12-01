@@ -244,6 +244,7 @@ type Settings struct {
 	PreemptWaitMin int                `json:"preemptWaitMin"` // how long the higher job waits before that
 	Notify         bool               `json:"notify"`         // desktop notifications
 	LimitWindows   map[string]float64 `json:"limitWindows"`   // hours in each tool's usage window
+	KeepDays       int                `json:"keepDays"`       // finished jobs and activity are deleted after this many days
 	Enforce        EnforceSettings    `json:"enforce"`        // enforcer mode
 }
 
@@ -252,7 +253,7 @@ func DefaultSettings() Settings {
 	return Settings{
 		CPUShare: 0.85, RAMReserveGB: 4, GPUShare: 1,
 		CheckinMin: 5, LostAfterMin: 20, WrapUpMin: 15,
-		Preempt: true, PreemptWaitMin: 10, Notify: true,
+		Preempt: true, PreemptWaitMin: 10, Notify: true, KeepDays: 7,
 		LimitWindows: map[string]float64{"claude": 5, "codex": 5, "opencode": 5, "gemini": 24},
 		Enforce:      DefaultEnforceSettings(),
 	}

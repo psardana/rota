@@ -61,7 +61,7 @@ Every `rota` command, grouped by who uses it. `rota help` prints the same list.
 | --- | --- |
 | `rota open` | Opens the dashboard. |
 | `rota status` | Shows the load now and what runs next. |
-| `rota ls [--all]` | Lists jobs and their answers. `--all` adds finished jobs from the last 7 days. |
+| `rota ls [--all]` | Lists jobs and their answers. `--all` adds finished jobs. Rota deletes finished jobs and activity after 7 days; change it in Settings. |
 | `rota show ID` | Shows one job in detail. |
 | `rota feed` | Shows what Rota decided, and why. |
 | `rota block add --from TIME --to TIME [--label TEXT] [--weekly]` | Blocks time for yourself. Use `--for 2h` instead of `--to`. |

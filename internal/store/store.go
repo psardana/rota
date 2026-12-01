@@ -263,16 +263,14 @@ func (s *Store) Job(id int64) (model.Job, error) {
 }
 
 // Jobs lists jobs. With active set, only waiting, running and paused ones;
-// otherwise also those finished in the last 7 days.
+// otherwise also the finished ones that have not been pruned yet.
 func (s *Store) Jobs(active bool) ([]model.Job, error) {
-	q := `SELECT ` + jobCols + ` FROM jobs WHERE state IN ('waiting','running','paused')`
-	args := []any{}
-	if !active {
-		q += ` OR updated_at >= ?`
-		args = append(args, ts(s.now().Add(-7*24*time.Hour)))
+	q := `SELECT ` + jobCols + ` FROM jobs`
+	if active {
+		q += ` WHERE state IN ('waiting','running','paused')`
 	}
 	q += ` ORDER BY id`
-	rows, err := s.db.Query(q, args...)
+	rows, err := s.db.Query(q)
 	if err != nil {
 		return nil, err
 	}
@@ -286,6 +284,24 @@ func (s *Store) Jobs(active bool) ([]model.Job, error) {
 		out = append(out, j)
 	}
 	return out, rows.Err()
+}
+
+// Prune deletes finished jobs last changed before the cutoff, and older
+// activity. It returns how many of each it deleted.
+func (s *Store) Prune(before time.Time) (jobs, events int64, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, err := s.db.Exec(`DELETE FROM jobs WHERE state NOT IN ('waiting','running','paused') AND updated_at < ?`, ts(before))
+	if err != nil {
+		return 0, 0, err
+	}
+	jobs, _ = res.RowsAffected()
+	res, err = s.db.Exec(`DELETE FROM events WHERE at < ?`, ts(before))
+	if err != nil {
+		return jobs, 0, err
+	}
+	events, _ = res.RowsAffected()
+	return jobs, events, nil
 }
 
 // AddBlock stores blocked time.

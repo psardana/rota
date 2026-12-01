@@ -681,7 +681,7 @@ func snapshot() (server.Snapshot, error) {
 
 func cmdList(args []string) int {
 	fs := flag.NewFlagSet("ls", flag.ContinueOnError)
-	all := fs.Bool("all", false, "include finished jobs from the last 7 days")
+	all := fs.Bool("all", false, "include finished jobs that are kept (7 days unless changed in Settings)")
 	asJSON := fs.Bool("json", false, "print JSON")
 	if fs.Parse(args) != nil {
 		return exitUsage

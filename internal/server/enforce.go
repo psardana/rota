@@ -491,7 +491,6 @@ func (s *Service) SessionEvent(ev enforce.SessionEvent) (enforce.SessionReply, e
 		if j, err = s.st.AddJob(j); err != nil {
 			return enforce.SessionReply{}, err
 		}
-		s.event("info", "session", j.ID, j.Name+" started. Rota will tell it when to wrap up.", false)
 	}
 	if ev.AgentPID > 0 {
 		j.Enforce.AgentPID = ev.AgentPID

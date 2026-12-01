@@ -108,6 +108,14 @@ async function refresh() {
 // What to call this computer: "Mac" on macOS, "computer" elsewhere.
 function noun(s) { return (s && s.noun) || 'Mac'; }
 
+let showFinished = localStorage.getItem('rota-show-finished') === '1';
+$('#show-finished').checked = showFinished;
+$('#show-finished').addEventListener('change', (e) => {
+  showFinished = e.target.checked;
+  localStorage.setItem('rota-show-finished', showFinished ? '1' : '0');
+  if (state) render();
+});
+
 function render() {
   document.querySelectorAll('.noun').forEach((el) => { el.textContent = noun(state); });
   const s = state;
@@ -122,9 +130,13 @@ function render() {
   for (const el of $$('#load-card [data-busy]')) el.hidden = !busy;
   $('#jobs-active-card').hidden = active.length === 0;
   renderJobs($('#jobs-active'), s, active);
-  renderJobs($('#jobs-all'), s, s.jobs.slice().reverse());
-  $('#jobs-all').hidden = s.jobs.length === 0;
-  $('#jobs-all-empty').hidden = s.jobs.length > 0;
+  const shown = showFinished ? s.jobs.slice().reverse() : active.slice().reverse();
+  const keep = (s.settings && s.settings.keepDays) || 7;
+  $('#jobs-all-sub').textContent = showFinished ? `Waiting, running, and finished in the last ${keep} ${keep === 1 ? 'day' : 'days'}` : 'Waiting, running and paused';
+  $('#jobs-all-empty').textContent = showFinished ? `No jobs in the last ${keep} ${keep === 1 ? 'day' : 'days'}.` : 'No jobs waiting or running.';
+  renderJobs($('#jobs-all'), s, shown);
+  $('#jobs-all').hidden = shown.length === 0;
+  $('#jobs-all-empty').hidden = shown.length > 0;
   renderWeek(s, jobs);
   renderBlocks(s);
   renderFeed(s);
@@ -791,6 +803,7 @@ function fillSettings(set) {
   sForm.preempt.checked = set.preempt;
   sForm.preemptWaitMin.value = set.preemptWaitMin;
   sForm.notify.checked = set.notify;
+  sForm.keepDays.value = set.keepDays || 7;
   settingsFilled = true;
 }
 sForm.addEventListener('submit', async (e) => {
@@ -807,6 +820,7 @@ sForm.addEventListener('submit', async (e) => {
     preempt: sForm.preempt.checked,
     preemptWaitMin: +sForm.preemptWaitMin.value,
     notify: sForm.notify.checked,
+    keepDays: +sForm.keepDays.value,
   });
   try {
     await api('PUT', '/api/settings', set);

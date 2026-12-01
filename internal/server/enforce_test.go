@@ -317,3 +317,31 @@ func TestBackstopStopsChildrenNotTheAgent(t *testing.T) {
 		t.Fatalf("Pi is told: %+v", ev)
 	}
 }
+
+func TestSessionEndCancelsHeldCommands(t *testing.T) {
+	s, clock, fb, _ := enforced(t)
+	ev := enforce.SessionEvent{Tool: "claude", Session: "held", Dir: "/tmp/sample-app", Event: enforce.EventStart}
+	r, _ := s.SessionEvent(ev)
+	// Blocked time now: the routed command is held.
+	_, _, _ = s.AddBlock(model.Block{Start: *clock, End: clock.Add(time.Hour)})
+	a, err := s.Announce(model.Job{Name: "render", CPU: 4, RAMGB: 4, EstMin: 30, Enforce: &model.Enforcement{Command: "ffmpeg -i a b", ParentJob: r.JobID}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, _ := fb.Add(enforce.Spec{Command: "ffmpeg -i a b"})
+	if j, _ := s.AttachTask(a.Job.ID, task); j.State != model.StateWaiting {
+		t.Fatalf("held: %s", j.State)
+	}
+	end := ev
+	end.Event = enforce.EventEnd
+	_, _ = s.SessionEvent(end)
+	if j, _ := s.st.Job(a.Job.ID); j.State != model.StateCancelled || !strings.HasPrefix(fb.last(), "kill") {
+		t.Fatalf("a held command of an ended session is cancelled: %s %v", j.State, fb.calls)
+	}
+	evs, _ := s.st.Events(50, 0)
+	for _, e := range evs {
+		if e.JobID == r.JobID && (strings.Contains(e.Text, "started") || strings.Contains(e.Text, "finished")) {
+			t.Fatalf("a session's start and end stay out of the feed: %q", e.Text)
+		}
+	}
+}

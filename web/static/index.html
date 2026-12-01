@@ -126,9 +126,10 @@
 
     <section data-panel="jobs" hidden>
       <section class="card table-card">
-        <div class="card-head pad"><h1>Jobs</h1><span class="muted">Announced, running and finished in the last 7 days</span></div>
+        <div class="card-head pad"><h1>Jobs</h1><span class="muted" id="jobs-all-sub">Waiting, running and paused</span>
+          <label class="check jobs-toggle"><input type="checkbox" id="show-finished"> Show finished</label></div>
         <div id="jobs-all" class="jobs"></div>
-        <p class="empty" id="jobs-all-empty" hidden>No jobs in the last 7 days.</p>
+        <p class="empty" id="jobs-all-empty" hidden>No jobs waiting or running.</p>
       </section>
     </section>
 
@@ -181,6 +182,7 @@
             <label class="check"><input type="checkbox" name="preempt"> Ask lower-priority running jobs to wrap up when a higher one has waited</label>
             <label>…after it has waited (minutes) <input type="number" name="preemptWaitMin" min="0" step="1"></label>
             <label class="check"><input type="checkbox" name="notify"> Desktop notifications</label>
+            <label>Delete finished jobs and activity after (days) <input type="number" name="keepDays" min="1" max="3650" step="1"></label>
             <div><button class="btn primary" type="submit">Save settings</button></div>
             <div id="settings-result" class="result" role="status"></div>
           </form>
