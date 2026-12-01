@@ -1,6 +1,6 @@
 {
   "name": "rota",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Connects Claude Code to Rota, the local gatekeeper that shares one machine between coding agents, scripts and you. Needs the rota command installed and running.",
   "author": { "name": "Piyush Sardana", "url": "https://github.com/psardana" },
   "homepage": "https://github.com/psardana/rota",
