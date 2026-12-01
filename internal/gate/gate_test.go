@@ -197,3 +197,16 @@ func TestOtherAppsLoadPersists(t *testing.T) {
 		t.Fatalf("want a wait that names other apps, got %+v", d)
 	}
 }
+
+func TestPreemptDeadlineStaysPut(t *testing.T) {
+	low := job(1, "low", model.Low, 8, 240)
+	low.State = model.StateRunning
+	low.StartedAt = t0.Add(-time.Hour)
+	high := job(2, "high", model.Urgent, 6, 30)
+	high.CreatedAt = t0.Add(-20 * time.Minute)
+	first := Plan(State{Now: t0, Jobs: []model.Job{low, high}, Machine: machine(), Settings: settings()}).Decisions[1]
+	later := Plan(State{Now: t0.Add(3 * time.Minute), Jobs: []model.Job{low, high}, Machine: machine(), Settings: settings()}).Decisions[1]
+	if first.Verdict != WrapUp || !later.Until.Equal(first.Until) {
+		t.Fatalf("the wrap-up time must not move: %v then %v", first.Until, later.Until)
+	}
+}

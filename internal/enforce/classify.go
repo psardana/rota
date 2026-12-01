@@ -53,7 +53,50 @@ func NewClassifier(patterns []string) *Classifier {
 	return c
 }
 
-var splitter = regexp.MustCompile(`&&|\|\||;|\||\n`)
+// splitCommands cuts a command line at &&, ||, ;, | and newlines, but not
+// inside quotes, so a grep pattern like 'a|blender' stays one argument.
+func splitCommands(command string) []string {
+	var parts []string
+	var b strings.Builder
+	var quote rune
+	escaped := false
+	cut := func() {
+		parts = append(parts, b.String())
+		b.Reset()
+	}
+	rs := []rune(command)
+	for i := 0; i < len(rs); i++ {
+		c := rs[i]
+		switch {
+		case escaped:
+			escaped = false
+		case c == '\\' && quote != '\'':
+			escaped = true
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '\'' || c == '"':
+			quote = c
+		case c == ';' || c == '\n' || c == '|':
+			if c == '|' && i+1 < len(rs) && rs[i+1] == '|' {
+				i++
+			}
+			cut()
+			continue
+		case c == '&' && i+1 < len(rs) && rs[i+1] == '&':
+			i++
+			cut()
+			continue
+		}
+		b.WriteRune(c)
+	}
+	cut()
+	return parts
+}
+
+// infoOnly matches commands that only print a version or help text.
+var infoOnly = regexp.MustCompile(`^\S+\s+(-version|--version|-v|-V|-h|-help|--help|help|version)\s*(\d?>.*)?$`)
 
 // envPrefix strips leading VAR=value assignments and a few wrappers.
 var envPrefix = regexp.MustCompile(`^((\w+=("[^"]*"|'[^']*'|\S*)\s+)|(time|nice|env|caffeinate(\s+-\w+)*)\s+)+`)
@@ -78,10 +121,10 @@ func stripHeredocs(command string) string {
 
 // Match returns the first rule a part of the command line matches.
 func (c *Classifier) Match(command string) (Rule, bool) {
-	for _, part := range splitter.Split(stripHeredocs(command), -1) {
+	for _, part := range splitCommands(stripHeredocs(command)) {
 		part = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(part), "("))
 		part = envPrefix.ReplaceAllString(part, "")
-		if strings.HasPrefix(part, "cd ") {
+		if strings.HasPrefix(part, "cd ") || infoOnly.MatchString(part) {
 			continue
 		}
 		for i, re := range c.res {

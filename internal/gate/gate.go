@@ -578,9 +578,24 @@ func preempt(out *Result, jobs []*model.Job, occ []occupant, now time.Time, tota
 		if !total.sub(used).fits(need(h)) {
 			continue // stopping lower jobs would not be enough
 		}
-		by := now.Add(time.Duration(set.WrapUpMin) * time.Minute)
+		// The deadline is fixed from when the waiting job became hungry, so it
+		// does not move later each time the plan is worked out again. A job
+		// that started after that still gets the full notice.
+		notice := time.Duration(set.WrapUpMin) * time.Minute
+		due, _ := dueAt(h, now)
+		hungrySince := due.Add(time.Duration(set.PreemptWaitMin) * time.Minute)
+		var by time.Time
 		for _, v := range victims {
 			asked[v.ID] = true
+			vby := hungrySince.Add(notice)
+			if s := v.StartedAt.Add(notice); s.After(vby) {
+				vby = s
+			}
+			if vby.After(by) {
+				by = vby
+			}
+		}
+		for _, v := range victims {
 			cur := out.Decisions[v.ID]
 			if cur.Verdict == Pause || (cur.Verdict == WrapUp && cur.Until.Before(by)) {
 				continue

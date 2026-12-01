@@ -49,7 +49,10 @@ func TestClassifier(t *testing.T) {
 	heavy := []string{"npx playwright test --trace off", "cd web && npm run e2e", "pnpm test:e2e", "xcodebuild -scheme App test",
 		"npx cypress run", "ffmpeg -i a.mov b.mp4", "time npx playwright test", "ollama run llama3"}
 	light := []string{"ls -la", "git status", "go test ./...", "go build ./cmd/rota", "make", "npm run build", "cargo test",
-		"xcodebuild -scheme App build", "python3 - <<'EOF'\nprint('npx playwright test')\nEOF", "echo ffmpeg"}
+		"xcodebuild -scheme App build", "python3 - <<'EOF'\nprint('npx playwright test')\nEOF", "echo ffmpeg",
+		`gh api x | grep -inE 'install|blender [0-9]|pip' | head`, `grep -E "a|ffmpeg -i x" f`, "ffmpeg -version 2>/dev/null | head -1",
+		"which ffmpeg; ffmpeg -version", "blender --version", "playwright --help"}
+	heavy = append(heavy, "cat list | ffmpeg -i - out.mp4", `echo 'a;b' && blender -b scene.blend`)
 	for _, s := range heavy {
 		if _, ok := c.Match(s); !ok {
 			t.Errorf("%q should be heavy", s)
