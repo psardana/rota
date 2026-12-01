@@ -1,11 +1,12 @@
 # Homebrew formula for Rota. Install with:
 #   brew tap psardana/rota https://github.com/psardana/rota
 #   brew install rota
-# Until the first release, install from main with: brew install --HEAD rota
 # After each release, scripts/bump-formula.sh fills in url and sha256.
 class Rota < Formula
   desc "Gatekeeper that shares one machine between coding agents and scripts"
   homepage "https://github.com/psardana/rota"
+  url "https://github.com/psardana/rota/archive/refs/tags/v0.1.1.tar.gz"
+  sha256 "c7fdd8efce07509806d710a7a3d36df19d4e22baaf33443d1dac34d021e07944"
   license "MIT"
   head "https://github.com/psardana/rota.git", branch: "main"
 
