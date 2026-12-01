@@ -9,6 +9,7 @@
 <p align="center">
   <a href="https://github.com/psardana/rota/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/psardana/rota/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/psardana/rota/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/psardana/rota"></a>
+  <a href="https://glama.ai/mcp/servers/psardana/rota"><img alt="Rota MCP server – quality and maintenance score on Glama" src="https://glama.ai/mcp/servers/psardana/rota/badges/score.svg"></a>
   <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-black">
   <img alt="Linux" src="https://img.shields.io/badge/Linux-systemd-black">
   <img alt="Go 1.27" src="https://img.shields.io/badge/Go-1.27-00ADD8">
