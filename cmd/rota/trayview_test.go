@@ -57,3 +57,23 @@ func TestTrayIcon(t *testing.T) {
 		}
 	}
 }
+
+func TestTrayLastSendsOnlyChanges(t *testing.T) {
+	l := trayLast{}
+	icon := string(trayIcon(0.2, 0.4, 0, false, false, false))
+	if !l.changed("icon", icon) {
+		t.Fatal("first icon must be sent")
+	}
+	if l.changed("icon", string(trayIcon(0.2, 0.4, 0, false, false, false))) {
+		t.Fatal("the same icon was sent again")
+	}
+	if !l.changed("icon", string(trayIcon(0.2, 0.4, 0, true, false, false))) {
+		t.Fatal("a changed icon must be sent")
+	}
+	if !l.changed("title:load", "") {
+		t.Fatal("an empty first value must still be sent")
+	}
+	if l.changed("title:load", "") {
+		t.Fatal("the same empty title was sent again")
+	}
+}

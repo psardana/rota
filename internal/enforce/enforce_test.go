@@ -197,3 +197,13 @@ func TestQuotingSurvivesTheShell(t *testing.T) {
 		t.Fatalf("wrapped: %s", w)
 	}
 }
+
+func TestPueueInstallHintPerSystem(t *testing.T) {
+	if h := pueueInstallHint("darwin"); !strings.Contains(h, "brew install pueue") {
+		t.Errorf("macOS hint %q has no brew command", h)
+	}
+	h := pueueInstallHint("linux")
+	if strings.Contains(h, "brew") || !strings.Contains(h, "systemctl --user enable --now pueued") {
+		t.Errorf("Linux hint %q", h)
+	}
+}

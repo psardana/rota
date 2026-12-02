@@ -37,7 +37,7 @@ func cmdTray(args []string) int {
 	if !sessionBus() {
 		return die(errors.New("the tray icon needs a desktop session: no session D-Bus was found"))
 	}
-	t := &tray{light: light}
+	t := &tray{light: light, last: trayLast{}}
 	systray.Run(t.ready, func() {})
 	return 0
 }
@@ -81,6 +81,38 @@ type tray struct {
 	load, running, next, activity, block, open *systray.MenuItem
 	notices                                    [trayMaxNotices]*systray.MenuItem
 	quit                                       *systray.MenuItem
+	last                                       trayLast
+}
+
+// The setters below pass a value on to the panel only when it changed.
+
+func (t *tray) setIcon(b []byte) {
+	if t.last.changed("icon", string(b)) {
+		systray.SetIcon(b)
+	}
+}
+
+func (t *tray) setTooltip(s string) {
+	if t.last.changed("tooltip", s) {
+		systray.SetTooltip(s)
+	}
+}
+
+func (t *tray) setTitle(m *systray.MenuItem, s string) {
+	if t.last.changed(fmt.Sprintf("title:%p", m), s) {
+		m.SetTitle(s)
+	}
+}
+
+func (t *tray) setShown(m *systray.MenuItem, show bool) {
+	if !t.last.changed(fmt.Sprintf("shown:%p", m), fmt.Sprint(show)) {
+		return
+	}
+	if show {
+		m.Show()
+	} else {
+		m.Hide()
+	}
 }
 
 func (t *tray) ready() {
@@ -138,41 +170,41 @@ func (t *tray) loop() {
 func (t *tray) refresh() {
 	s, err := snapshot()
 	if err != nil {
-		systray.SetIcon(trayIcon(0, 0, 0, false, true, t.light))
-		systray.SetTooltip("Rota isn't running. Start it with rota service install.")
-		t.load.SetTitle("Rota isn't running")
-		t.running.SetTitle("Start it with: rota service install")
-		t.next.Hide()
-		t.activity.Hide()
+		t.setIcon(trayIcon(0, 0, 0, false, true, t.light))
+		t.setTooltip("Rota isn't running. Start it with rota service install.")
+		t.setTitle(t.load, "Rota isn't running")
+		t.setTitle(t.running, "Start it with: rota service install")
+		t.setShown(t.next, false)
+		t.setShown(t.activity, false)
 		for _, n := range t.notices {
-			n.Hide()
+			t.setShown(n, false)
 		}
 		return
 	}
 	v := makeTrayView(s)
-	systray.SetIcon(trayIcon(v.CPU, v.RAM, v.GPU, v.Warn, false, t.light))
-	systray.SetTooltip(v.Tooltip)
-	t.load.SetTitle(v.Load)
+	t.setIcon(trayIcon(v.CPU, v.RAM, v.GPU, v.Warn, false, t.light))
+	t.setTooltip(v.Tooltip)
+	t.setTitle(t.load, v.Load)
 	for i, n := range t.notices {
 		if i < len(v.Notices) {
-			n.SetTitle(v.Notices[i])
-			n.Show()
+			t.setTitle(n, v.Notices[i])
+			t.setShown(n, true)
 		} else {
-			n.Hide()
+			t.setShown(n, false)
 		}
 	}
-	t.running.SetTitle(v.Running)
+	t.setTitle(t.running, v.Running)
 	if v.Next != "" {
-		t.next.SetTitle(v.Next)
-		t.next.Show()
+		t.setTitle(t.next, v.Next)
+		t.setShown(t.next, true)
 	} else {
-		t.next.Hide()
+		t.setShown(t.next, false)
 	}
 	switch v.Unread {
 	case 0:
-		t.activity.SetTitle("Activity")
+		t.setTitle(t.activity, "Activity")
 	default:
-		t.activity.SetTitle(fmt.Sprintf("%d new in Activity", v.Unread))
+		t.setTitle(t.activity, fmt.Sprintf("%d new in Activity", v.Unread))
 	}
-	t.activity.Show()
+	t.setShown(t.activity, true)
 }

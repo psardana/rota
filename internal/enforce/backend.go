@@ -9,6 +9,7 @@ package enforce
 import (
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 )
 
@@ -65,8 +66,20 @@ type Backend interface {
 
 // ErrMissing is returned when the backend is not installed.
 var ErrMissing = errors.New("enforcer mode needs pueue, which is not installed or not running. " +
-	"Install it with: brew install pueue && brew services start pueue. " +
+	pueueInstallHint(runtime.GOOS) + " " +
 	"Without --enforce, Rota still answers as a gatekeeper.")
+
+// pueueInstallHint says how to install and start pueue on this system.
+func pueueInstallHint(goos string) string {
+	switch goos {
+	case "darwin":
+		return "Install it with: brew install pueue && brew services start pueue."
+	case "linux":
+		return "Install pueue with your package manager (or cargo install pueue), " +
+			"then start it with: systemctl --user enable --now pueued."
+	}
+	return "Install pueue (cargo install pueue) and start its daemon, pueued."
+}
 
 // ShellQuote quotes s for a POSIX shell.
 func ShellQuote(s string) string {

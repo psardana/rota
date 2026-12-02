@@ -326,11 +326,18 @@ the agent forgets.
 Rota is a gatekeeper by default: it answers, and jobs run themselves. Enforcer
 mode is for when you want Rota to really hold the reins. It is built on
 [pueue](https://github.com/Nukesor/pueue), which you install yourself (Rota
-never installs it):
+never installs it). On macOS:
 
 ```sh
 brew install pueue
 brew services start pueue
+```
+
+On Linux, install pueue with your package manager (or `cargo install pueue`),
+then start its daemon:
+
+```sh
+systemctl --user enable --now pueued
 ```
 
 Then check that Rota can reach it:

@@ -165,3 +165,18 @@ func trayIcon(cpu, ram, gpu float64, warn, off, light bool) []byte {
 	_ = png.Encode(&buf, img)
 	return buf.Bytes()
 }
+
+// trayLast remembers what the tray last sent for each of its parts (the icon,
+// the tooltip, each row's title and visibility), so a refresh sends only what
+// changed. Every update is a D-Bus signal, and some panels log an error for
+// each one, so resending the same icon every 10 seconds fills their logs.
+type trayLast map[string]string
+
+// changed records v for key and says whether it differs from the last value.
+func (l trayLast) changed(key, v string) bool {
+	if old, ok := l[key]; ok && old == v {
+		return false
+	}
+	l[key] = v
+	return true
+}
