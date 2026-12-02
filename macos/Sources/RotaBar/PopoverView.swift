@@ -115,8 +115,11 @@ struct PopoverView: View {
             if s.plan.decisions[String(j.id)]?.verdict == "go" { return s.now }
             return .distantFuture
         }
-        let list = active.filter { !$0.heldByRota }.sorted { order($0) < order($1) }.prefix(6)
-        let held = active.filter { $0.heldByRota }.prefix(4)
+        let shown = active.filter { !$0.heldByRota }.sorted { order($0) < order($1) }
+        let paused = active.filter { $0.heldByRota }
+        let list = shown.prefix(6)
+        let held = paused.prefix(4)
+        let more = shown.count - list.count + paused.count - held.count
         return VStack(alignment: .leading, spacing: 10) {
             if list.isEmpty && held.isEmpty {
                 Text("No jobs announced.").foregroundStyle(.secondary).font(.callout)
@@ -125,6 +128,9 @@ struct PopoverView: View {
             if !held.isEmpty {
                 Text("Paused by Rota").font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 2)
                 ForEach(Array(held)) { j in jobRow(j, s) }
+            }
+            if more > 0 {
+                Text("\(more) more on the dashboard").font(.caption).foregroundStyle(.secondary)
             }
             backstop(s)
         }
