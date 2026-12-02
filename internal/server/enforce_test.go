@@ -345,3 +345,44 @@ func TestSessionEndCancelsHeldCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestEnforcedCommandActivityIsShort(t *testing.T) {
+	s, _, fb, _ := enforced(t)
+	a, err := s.Announce(model.Job{Name: "render", CPU: 1, RAMGB: 1, EstMin: 10, Enforce: &model.Enforcement{Command: "ffmpeg -i a b"}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, _ := fb.Add(enforce.Spec{Command: "ffmpeg -i a b"})
+	if _, err := s.AttachTask(a.Job.ID, task); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Ask(a.Job.ID); err != nil {
+		t.Fatal(err)
+	}
+	evs, _ := s.Events(50, 0)
+	started := false
+	for _, e := range evs {
+		if e.Kind == "queued" || e.Kind == "go" {
+			t.Fatalf("an enforced command should not log %q: %s", e.Kind, e.Text)
+		}
+		if strings.HasPrefix(e.Text, "Started render") {
+			started = true
+		}
+	}
+	if !started {
+		t.Fatalf("want a Started line, got %+v", evs)
+	}
+
+	// A plain job still says when it got its go.
+	p, _ := s.Announce(model.Job{Name: "plain", CPU: 1, RAMGB: 1, EstMin: 10}, false)
+	if _, err := s.Ask(p.Job.ID); err != nil {
+		t.Fatal(err)
+	}
+	evs, _ = s.Events(50, 0)
+	for _, e := range evs {
+		if e.Kind == "go" && e.JobID == p.Job.ID {
+			return
+		}
+	}
+	t.Fatal("a plain job lost its go line")
+}

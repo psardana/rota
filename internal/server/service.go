@@ -270,7 +270,10 @@ func (s *Service) askLocked(id int64) (Answer, error) {
 		if err := s.st.SaveJob(j); err != nil {
 			return Answer{}, err
 		}
-		s.event("info", "go", j.ID, fmt.Sprintf("%s got a go.", j.Name), false)
+		// An enforced command gets its own "Started" line when its task starts.
+		if j.Enforce == nil || j.Enforce.Backend == "" {
+			s.event("info", "go", j.ID, fmt.Sprintf("%s got a go.", j.Name), false)
+		}
 		if d.AtRisk != "" {
 			s.event("warn", "risk", j.ID, j.Name+": "+d.AtRisk+".", true)
 			s.warnedRisk[j.ID] = d.AtRisk

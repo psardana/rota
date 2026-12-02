@@ -162,7 +162,6 @@ func (s *Service) AttachTask(id, task int64) (model.Job, error) {
 	if err := s.st.SaveJob(j); err != nil {
 		return j, err
 	}
-	s.event("info", "queued", j.ID, fmt.Sprintf("%s is held in %s as task %d until Rota lets it start.", j.Name, j.Enforce.Backend, task), false)
 	s.enforceActLocked() // it may start right away
 	return s.st.Job(id)
 }
