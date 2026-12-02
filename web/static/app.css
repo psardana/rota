@@ -1,4 +1,4 @@
-:root, [data-theme="light"] {
+:root {
   --bg: #F4F5F7;
   --surface: #FFFFFF;
   --ink: #1B2029;
@@ -22,7 +22,7 @@
   --log-bg: #1B2029; --log-ink: #E7EAF0;
   color-scheme: light;
 }
-[data-theme="dark"] {
+:root[data-theme="dark"] {
   --bg: #1C2129;
   --surface: #242A34;
   --ink: #E7EAF0;
@@ -158,7 +158,7 @@ main > section { display: flex; flex-direction: column; gap: 20px; }
 .cal .ev.risk { outline: 2px dashed var(--warn-bar); outline-offset: 1px; }
 .cal .ev.done { opacity: 0.45; }
 .cal .ev.mine { background: repeating-linear-gradient(135deg, var(--hatch) 0 6px, transparent 6px 12px); border: 1px dashed var(--hatch-edge); color: var(--muted); }
-[data-theme="dark"] .cal .ev:not(.adhoc):not(.mine) { color: #1C2129; }
+:root[data-theme="dark"] .cal .ev:not(.adhoc):not(.mine) { color: #1C2129; }
 .cal .nowline { position: absolute; left: -1px; right: 0; height: 2px; background: var(--ink); z-index: 2; }
 
 /* Week */
