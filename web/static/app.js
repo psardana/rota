@@ -132,7 +132,7 @@ function render() {
   renderJobs($('#jobs-active'), s, active);
   const shown = showFinished ? s.jobs.slice().reverse() : active.slice().reverse();
   const keep = (s.settings && s.settings.keepDays) || 7;
-  $('#jobs-all-sub').textContent = showFinished ? `Waiting, running, and finished in the last ${keep} ${keep === 1 ? 'day' : 'days'}` : 'Waiting, running and paused';
+  $('#jobs-all-sub').textContent = showFinished ? `Waiting, running, paused and finished in the last ${keep} ${keep === 1 ? 'day' : 'days'}` : 'Waiting, running and paused';
   $('#jobs-all-empty').textContent = showFinished ? `No jobs in the last ${keep} ${keep === 1 ? 'day' : 'days'}.` : 'No jobs waiting or running.';
   renderJobs($('#jobs-all'), s, shown);
   $('#jobs-all').hidden = shown.length === 0;
@@ -272,7 +272,8 @@ function triggersText(j) {
 }
 
 function needsText(j) {
-  const parts = [`${+j.cpu.toFixed(1)} cores`, `${+j.ramGB.toFixed(1)} GB`];
+  const cores = +j.cpu.toFixed(1);
+  const parts = [`${cores} ${cores === 1 ? 'core' : 'cores'}`, `${+j.ramGB.toFixed(1)} GB`];
   if (j.gpu) parts.push(`GPU ${Math.round(j.gpu)}%`);
   if (j.estMin) parts.push(j.estMin >= 60 ? `${+(j.estMin / 60).toFixed(1)} h` : `${j.estMin} min`);
   return parts.join(', ');

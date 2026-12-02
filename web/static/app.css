@@ -220,7 +220,7 @@ pre.log { margin: 0; min-height: 280px; max-height: 52vh; overflow: auto; backgr
 /* Jobs */
 .table-card { padding: 8px 0; }
 .jobs { display: flex; flex-direction: column; }
-.job { display: grid; grid-template-columns: 14px minmax(180px, 2fr) minmax(120px, 1.1fr) minmax(130px, 1fr) 110px minmax(160px, 1.4fr) auto; gap: 16px; align-items: center; padding: 12px 24px; font-size: 14px; border-bottom: 1px solid var(--soft-line); }
+.job { display: grid; grid-template-columns: 14px minmax(180px, 2fr) minmax(120px, 1.1fr) minmax(130px, 1fr) 110px minmax(160px, 1.4fr) minmax(104px, auto); gap: 16px; align-items: center; padding: 12px 24px; font-size: 14px; border-bottom: 1px solid var(--soft-line); }
 .job:last-child { border-bottom: 0; }
 .job .sw { width: 12px; height: 12px; border-radius: 3px; }
 .job .name { font-weight: 500; min-width: 0; }
