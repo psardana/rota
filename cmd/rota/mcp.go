@@ -163,10 +163,10 @@ var mcpTools = []mcpTool{
 	},
 	{
 		Name:        "rota_done",
-		Description: `Say a job stopped. result is "ok", "failed", or "paused" (stopped early after WRAP UP or PAUSE; ask again later).`,
+		Description: `Report that a job has stopped, so Rota frees the CPU, memory and GPU it declared. Call it once when the work ends, including after stopping early on a WRAP UP or PAUSE answer. result: "ok" (finished; the default), "failed", or "paused" (stopped at a safe point; call rota_ask with the same id later to continue). Returns the job's new state, and for a repeating booked job its next run.`,
 		InputSchema: schema([]string{"id"}, map[string]any{
 			"id":     prop("integer", "The job id."),
-			"result": map[string]any{"type": "string", "enum": []string{"ok", "failed", "paused"}},
+			"result": map[string]any{"type": "string", "enum": []string{"ok", "failed", "paused"}, "description": `How the job ended: "ok", "failed" or "paused". Default "ok".`},
 			"note":   prop("string", "A short note for the feed, e.g. why it failed or where it stopped."),
 		}),
 		build: func(a mcpArgs) ([]string, error) {
@@ -200,7 +200,7 @@ var mcpTools = []mcpTool{
 	},
 	{
 		Name:        "rota_week",
-		Description: "What each project booked for the next 7 days, and any unplanned jobs.",
+		Description: "Read-only view of the week plan. For each project: how many jobs it booked for the next 7 days, their total hours, any warning, and each run's start and end time; then the unplanned (ad hoc) jobs still waiting or running. Use it before rota_book to find a free time, or to check what a project already has planned.",
 		InputSchema: schema(nil, map[string]any{"project": prop("string", "Show only this project.")}),
 		build:       func(a mcpArgs) ([]string, error) { return a.flags([]string{"week"}, "project"), nil },
 	},
