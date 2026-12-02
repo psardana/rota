@@ -414,10 +414,10 @@ function renderEnforce(s) {
   const used = (s.jobs || []).some((j) => j.enforce);
   chip.hidden = !(st.ok || used);
   chip.classList.toggle('off', !st.ok);
-  $('#enforce-chip-text').textContent = st.ok
-    ? `Enforcer: ${st.backend} ready, group ${st.group} (${st.parallel === 0 ? 'no limit' : st.parallel + ' at a time'})`
-    : 'Enforcer: unavailable';
-  chip.title = st.ok ? '' : (st.error || '');
+  $('#enforce-chip-text').textContent = st.ok ? 'Enforcer ready' : 'Enforcer unavailable';
+  chip.title = st.ok
+    ? `${st.backend} ready, group ${st.group} (${st.parallel === 0 ? 'no limit' : st.parallel + ' at a time'})`
+    : (st.error || '');
   const stateEl = $('#enforce-state');
   stateEl.replaceChildren(h('span', { class: 'state-dot' + (st.ok ? '' : ' off') }), ' ',
     st.ok ? `${st.backend}${st.version ? ' ' + st.version : ''} answering` : 'pueue not answering');
@@ -831,6 +831,18 @@ sForm.addEventListener('submit', async (e) => {
     out.textContent = err.message;
   }
 });
+
+// A field the browser refuses says why next to Save, and a stale "Saved."
+// goes away as soon as anything changes.
+for (const [form, out] of [['#settings-form', '#settings-result'], ['#enforce-form', '#enforce-result']]) {
+  $(form).addEventListener('invalid', (e) => {
+    const el = e.target;
+    const name = (el.labels && el.labels[0] ? el.labels[0].textContent : el.getAttribute('aria-label') || el.name).trim();
+    $(out).className = 'result error';
+    $(out).textContent = `${name}: ${el.validationMessage}`;
+  }, true);
+  $(form).addEventListener('input', () => { $(out).className = 'result'; $(out).textContent = ''; });
+}
 
 const eForm = $('#enforce-form');
 let enforceFilled = false;

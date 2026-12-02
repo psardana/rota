@@ -183,7 +183,7 @@ main > section { display: flex; flex-direction: column; gap: 20px; }
 .project .sw { width: 12px; height: 12px; border-radius: 3px; }
 .project .sub { grid-column: 2 / -1; font-size: 12px; color: var(--muted); }
 .project .sub.warn { color: var(--warn); }
-.tag { display: inline-block; font-size: 11px; padding: 0 6px; line-height: 18px; border-radius: 9px; background: var(--track); color: var(--muted); margin-left: 6px; vertical-align: 1px; }
+.tag { display: inline-block; white-space: nowrap; font-size: 11px; padding: 0 6px; line-height: 18px; border-radius: 9px; background: var(--track); color: var(--muted); margin-left: 6px; vertical-align: 1px; }
 .tag.adhoc { border: 1px dashed var(--muted); background: transparent; }
 .tag.enf { background: var(--enf-bg); color: var(--enf-ink); font-weight: 600; }
 .tag.session { background: var(--ses-bg); color: var(--ses-ink); font-weight: 600; }
@@ -194,7 +194,8 @@ main > section { display: flex; flex-direction: column; gap: 20px; }
 .chip .dot, .state-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); display: inline-block; }
 .chip.off .dot, .state-dot.off { background: var(--warn-bar); }
 .job .acts { display: flex; gap: 8px; justify-content: flex-end; }
-.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: end; }
+#enforce-form > .pair { grid-template-columns: 1fr; }
 .pair input { min-width: 0; }
 .hooks { border-top: 1px solid var(--soft-line); margin-top: 18px; padding-top: 14px; display: flex; flex-direction: column; gap: 8px; }
 .hooks h2 { margin: 0; }

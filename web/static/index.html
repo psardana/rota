@@ -199,7 +199,7 @@
               <div class="pair">
                 <label>Grace after a session's wrap-up time (min) <input type="number" name="graceMin" min="0" max="120" step="1"></label>
                 <label>Backstop stops a child using (CPU % / GB)
-                  <span class="pair"><input type="number" name="stopCpu" min="1" step="10" aria-label="CPU percent"><input type="number" name="stopRamGB" min="0.5" step="0.5" aria-label="Memory in GB"></span>
+                  <span class="pair"><input type="number" name="stopCpu" min="1" step="1" aria-label="CPU percent"><input type="number" name="stopRamGB" min="0.5" step="0.1" aria-label="Memory in GB"></span>
                 </label>
               </div>
               <label class="check"><input type="checkbox" name="resumeAuto"> Resume sessions that wrapped up for Rota, once the machine is free</label>
