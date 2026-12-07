@@ -767,6 +767,7 @@ func (s *Service) Job(id int64) (Answer, error) {
 
 // Tick samples the machine and notices what changed. The daemon calls it every few seconds.
 func (s *Service) Tick() {
+	s.static = sysinfo.Complete(s.static)
 	m := sysinfo.Sample(s.static)
 	s.mu.Lock()
 	defer s.mu.Unlock()
