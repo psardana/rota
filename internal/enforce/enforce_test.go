@@ -52,7 +52,10 @@ func TestClassifier(t *testing.T) {
 		"xcodebuild -scheme App build", "python3 - <<'EOF'\nprint('npx playwright test')\nEOF", "echo ffmpeg",
 		`gh api x | grep -inE 'install|blender [0-9]|pip' | head`, `grep -E "a|ffmpeg -i x" f`, "ffmpeg -version 2>/dev/null | head -1",
 		"which ffmpeg; ffmpeg -version", "blender --version", "playwright --help"}
-	heavy = append(heavy, "cat list | ffmpeg -i - out.mp4", `echo 'a;b' && blender -b scene.blend`)
+	light = append(light, "ffmpeg -v error -y -ss 8 -i day.MOV -frames:v 1 -vf scale=1920:-1 $S/day.jpg", "ffmpeg -hide_banner -encoders 2>/dev/null",
+		`ffmpeg -y -i a.mp4 -vf "fps=1,scale=180:-1,tile=5x1" -frames:v 1 ${f%.mp4}-strip.png`, "ffmpeg -i a.png -i b.png -filter_complex hstack=2 strip.png")
+	heavy = append(heavy, "ffmpeg -i a.mov -frames:v 1 thumb.jpg full.mp4", "ffmpeg -i a.mov -frames:v 5000 f.jpg", "ffmpeg -i a.mov frames/%05d.jpg",
+		"ffmpeg -loop 1 -i cover.jpg -i song.wav out.mp4", "cat list | ffmpeg -i - out.mp4", `echo 'a;b' && blender -b scene.blend`)
 	for _, s := range heavy {
 		if _, ok := c.Match(s); !ok {
 			t.Errorf("%q should be heavy", s)
@@ -69,6 +72,9 @@ func TestClassifier(t *testing.T) {
 	}
 	if _, ok := own.Match("npx playwright test"); ok {
 		t.Error("own patterns replace the built-in list")
+	}
+	if _, ok := NewClassifier([]string{`^ffmpeg\b`}).Match("ffmpeg -i a.mov -frames:v 1 a.jpg"); !ok {
+		t.Error("a person's own pattern means every use of the tool")
 	}
 	if !AlreadyRouted("rota run --enforce -- make") || !AlreadyRouted("/Users/x/.local/bin/rota run --enforce --name a -- make") || AlreadyRouted("make") {
 		t.Error("AlreadyRouted")

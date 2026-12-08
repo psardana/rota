@@ -2,6 +2,7 @@ package enforce
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -27,8 +28,9 @@ var DefaultRules = []Rule{
 
 // Classifier decides which commands are heavy.
 type Classifier struct {
-	rules []Rule
-	res   []*regexp.Regexp
+	rules   []Rule
+	res     []*regexp.Regexp
+	builtIn bool // DefaultRules, which know about light uses of heavy tools
 }
 
 // NewClassifier builds a classifier. Empty patterns mean DefaultRules; a
@@ -41,7 +43,7 @@ func NewClassifier(patterns []string) *Classifier {
 			rules = append(rules, Rule{Pattern: p, Name: "heavy", EstMin: 15, CPU: 4, RAMGB: 4})
 		}
 	}
-	c := &Classifier{}
+	c := &Classifier{builtIn: len(patterns) == 0}
 	for _, r := range rules {
 		re, err := regexp.Compile(r.Pattern)
 		if err != nil {
@@ -98,6 +100,47 @@ func splitCommands(command string) []string {
 // infoOnly matches commands that only print a version or help text.
 var infoOnly = regexp.MustCompile(`^\S+\s+(-version|--version|-v|-V|-h|-help|--help|help|version)\s*(\d?>.*)?$`)
 
+// ffmpegInfo matches ffmpeg calls that only print something.
+var ffmpegInfo = regexp.MustCompile(`^ffmpeg\s+(-hide_banner\s+)?-(version|buildconf|formats|codecs|encoders|decoders|filters|h|help)\b`)
+
+var (
+	frameLimit = regexp.MustCompile(`\s-(?:frames:v|frames|vframes)\s+["']?(\d+)`)
+	videoFile  = regexp.MustCompile(`(?i)\.(mp4|mov|mkv|webm|avi|m4v|mxf|gif)["']?$`)
+	stillFile  = regexp.MustCompile(`(?i)^[^%]*\.(jpe?g|png|webp|bmp|tiff?)["')]*$`) // no %: that is a whole sequence
+)
+
+// maxGrab is how many frames ffmpeg may write and still count as light.
+const maxGrab = 60
+
+// lightFFmpeg reports whether an ffmpeg call only prints information, grabs a
+// few frames or makes a still image. Anything that writes a video is a render.
+func lightFFmpeg(part string) bool {
+	if !strings.HasPrefix(part, "ffmpeg ") {
+		return false
+	}
+	if ffmpegInfo.MatchString(part) {
+		return true
+	}
+	light := false
+	for _, m := range frameLimit.FindAllStringSubmatch(part, -1) {
+		if n, err := strconv.Atoi(m[1]); err != nil || n > maxGrab {
+			return false
+		}
+		light = true
+	}
+	args := strings.Fields(part)
+	for i, a := range args {
+		if i == 0 || args[i-1] == "-i" {
+			continue
+		}
+		if videoFile.MatchString(a) {
+			return false
+		}
+		light = light || stillFile.MatchString(a)
+	}
+	return light
+}
+
 // envPrefix strips leading VAR=value assignments and a few wrappers.
 var envPrefix = regexp.MustCompile(`^((\w+=("[^"]*"|'[^']*'|\S*)\s+)|(time|nice|env|caffeinate(\s+-\w+)*)\s+)+`)
 
@@ -124,7 +167,7 @@ func (c *Classifier) Match(command string) (Rule, bool) {
 	for _, part := range splitCommands(stripHeredocs(command)) {
 		part = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(part), "("))
 		part = envPrefix.ReplaceAllString(part, "")
-		if strings.HasPrefix(part, "cd ") || infoOnly.MatchString(part) {
+		if strings.HasPrefix(part, "cd ") || infoOnly.MatchString(part) || c.builtIn && lightFFmpeg(part) {
 			continue
 		}
 		for i, re := range c.res {

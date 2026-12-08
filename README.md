@@ -416,7 +416,8 @@ announced.
 Heavy commands a session
 runs (browser and UI tests, renders and other media or model work; see the
 built-in list in `internal/enforce/classify.go`, or set your own patterns) go
-through `rota run --enforce`. Builds and unit tests run as they are. A heavy
+through `rota run --enforce`. Builds and unit tests run as they are, and so does
+`ffmpeg` when it only grabs a few frames or makes a still image. A heavy
 command that would run into your blocked time is turned away with the reason,
 so the agent can do something else. Before your
 time starts, the session is told to reach a safe stopping point and end its
