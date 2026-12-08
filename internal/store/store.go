@@ -445,12 +445,17 @@ func (s *Store) AddEvent(e model.Event) (model.Event, error) {
 // hookJob matches the jobs that agent hooks make; see model.Job.FromHooks.
 const hookJob = `(jobs.kind = 'session' OR jobs.enforce LIKE '%"parentJob":%')`
 
+// shortJob matches jobs that ran once, went well and took under a minute.
+const shortJob = `(jobs.state = 'done' AND jobs.runs = 1 AND jobs.started_at > 0 AND jobs.finished_at - jobs.started_at < 60000)`
+
 // Events lists the feed, newest first. after > 0 returns only newer events.
 // What happened to jobs made by agent hooks is left out, unless the person
-// has to know about it (kind model.EventNeedsYou).
+// has to know about it (kind model.EventNeedsYou). A short job keeps only its
+// finished line.
 func (s *Store) Events(limit int, after int64) ([]model.Event, error) {
 	rows, err := s.db.Query(`SELECT id, at, level, kind, job_id, text, read FROM events
 WHERE id > ? AND (kind = ? OR NOT EXISTS (SELECT 1 FROM jobs WHERE jobs.id = events.job_id AND `+hookJob+`))
+AND NOT (level = 'info' AND kind IN ('announced', 'go', 'enforce') AND EXISTS (SELECT 1 FROM jobs WHERE jobs.id = events.job_id AND `+shortJob+`))
 ORDER BY id DESC LIMIT ?`, after, model.EventNeedsYou, limit)
 	if err != nil {
 		return nil, err

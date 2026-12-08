@@ -335,6 +335,9 @@ func (s *Service) finishLocked(id int64, result, note string) (Answer, error) {
 	took := ""
 	if !j.StartedAt.IsZero() {
 		took = " after " + human(now.Sub(j.StartedAt))
+		if d := now.Sub(j.StartedAt); d < time.Minute {
+			took = fmt.Sprintf(" after %d s", int(d.Seconds()))
+		}
 	}
 	switch result {
 	case "paused":
