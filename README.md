@@ -380,7 +380,12 @@ plugin, this adds them to `~/.claude/settings.json` and keeps a `.bak` copy. Use
 rota hooks install claude-code
 ```
 
-With the hooks in place, each session shows up as a job. Heavy commands it
+With the hooks in place, each session shows up as a job on the Load and Jobs
+tabs. The week plan and the activity feed leave sessions out, along with the
+commands their hooks queue: those two show what you or an agent booked or
+announced.
+
+Heavy commands a session
 runs (browser and UI tests, renders and other media or model work; see the
 built-in list in `internal/enforce/classify.go`, or set your own patterns) go
 through `rota run --enforce`. Builds and unit tests run as they are. A heavy

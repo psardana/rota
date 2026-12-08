@@ -145,7 +145,23 @@ func migrate(db *sql.DB) error {
 			}
 		}
 	}
-	return nil
+	return forgetHookProjects(db)
+}
+
+// forgetHookProjects runs once: earlier versions listed every folder an agent
+// session worked in as a project, which then asked for a week plan.
+func forgetHookProjects(db *sql.DB) error {
+	var v int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v >= 1 {
+		return err
+	}
+	if _, err := db.Exec(`DELETE FROM projects
+WHERE name IN (SELECT project FROM jobs WHERE ` + hookJob + `)
+AND name NOT IN (SELECT project FROM jobs WHERE NOT ` + hookJob + `)`); err != nil {
+		return err
+	}
+	_, err := db.Exec(`PRAGMA user_version = 1`)
+	return err
 }
 
 // Close closes the database.
@@ -414,9 +430,16 @@ func (s *Store) AddEvent(e model.Event) (model.Event, error) {
 	return e, nil
 }
 
+// hookJob matches the jobs that agent hooks make; see model.Job.FromHooks.
+const hookJob = `(jobs.kind = 'session' OR jobs.enforce LIKE '%"parentJob":%')`
+
 // Events lists the feed, newest first. after > 0 returns only newer events.
+// What happened to jobs made by agent hooks is left out, unless the person
+// has to know about it (kind model.EventNeedsYou).
 func (s *Store) Events(limit int, after int64) ([]model.Event, error) {
-	rows, err := s.db.Query(`SELECT id, at, level, kind, job_id, text, read FROM events WHERE id > ? ORDER BY id DESC LIMIT ?`, after, limit)
+	rows, err := s.db.Query(`SELECT id, at, level, kind, job_id, text, read FROM events
+WHERE id > ? AND (kind = ? OR NOT EXISTS (SELECT 1 FROM jobs WHERE jobs.id = events.job_id AND `+hookJob+`))
+ORDER BY id DESC LIMIT ?`, after, model.EventNeedsYou, limit)
 	if err != nil {
 		return nil, err
 	}

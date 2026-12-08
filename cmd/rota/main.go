@@ -954,7 +954,7 @@ func cmdWeek(args []string) int {
 	}
 	var adhoc []string
 	for _, j := range s.Jobs {
-		if !j.Planned && j.Active() && (*only == "" || strings.EqualFold(j.Project, *only)) {
+		if !j.Planned && j.Active() && !j.FromHooks() && (*only == "" || strings.EqualFold(j.Project, *only)) {
 			adhoc = append(adhoc, fmt.Sprintf("  %d  %s (%s)", j.ID, j.Name, j.State))
 		}
 	}

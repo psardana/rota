@@ -29,6 +29,14 @@ type Enforcement struct {
 	Stopped       int    `json:"stopped,omitempty"`       // heavy processes the backstop stopped
 }
 
+// FromHooks reports whether an agent's hooks made the job: a live session, or
+// a command one of them sent through the queue. Nobody booked or announced
+// these, so the week plan and the activity feed leave them out. They still
+// count for what the machine can take.
+func (j *Job) FromHooks() bool {
+	return j.Kind == KindSession || j.Enforce != nil && j.Enforce.ParentJob != 0
+}
+
 // Queued reports whether the backend holds a task for the job.
 func (e *Enforcement) Queued() bool { return e != nil && e.Backend != "" && e.TaskID >= 0 }
 

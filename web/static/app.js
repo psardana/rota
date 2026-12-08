@@ -531,6 +531,10 @@ function shortName(j) {
   return j.project && j.name.toLowerCase().startsWith(p.toLowerCase()) ? j.name.slice(p.length).trim() : j.name;
 }
 
+// The week shows what someone booked or announced. Live sessions and the
+// commands their hooks queued are on the Load and Jobs tabs.
+const inWeek = (j) => Boolean(j) && j.kind !== 'session' && !(j.enforce && j.enforce.parentJob);
+
 function renderCalendar(s, jobs, color) {
   const now = D(s.now);
   const start = weekStart(now, weekOffset);
@@ -576,10 +580,10 @@ function renderCalendar(s, jobs, color) {
   const items = [];
   for (const r of s.plan.runs || []) {
     const j = jobs.get(r.jobId);
-    if (j && D(r.end) > start && D(r.start) < end) items.push({ j, a: D(r.start), b: D(r.end), risk: r.atRisk, done: false });
+    if (inWeek(j) && D(r.end) > start && D(r.start) < end) items.push({ j, a: D(r.start), b: D(r.end), risk: r.atRisk, done: false });
   }
   for (const j of s.jobs) {
-    if (isZero(j.startedAt) || isZero(j.finishedAt) || j.state === 'running') continue;
+    if (!inWeek(j) || isZero(j.startedAt) || isZero(j.finishedAt) || j.state === 'running') continue;
     const a0 = D(j.startedAt), b0 = D(j.finishedAt);
     if (b0 > a0 && b0 > start && a0 < end) items.push({ j, a: a0, b: b0, risk: false, done: true });
   }
@@ -630,7 +634,7 @@ function renderWeek(s, jobs) {
   const warnings = projects.filter((p) => p.warning).length;
   $('#week-badge').hidden = !warnings;
   $('#week-badge').textContent = warnings;
-  const weekBusy = projects.length > 0 || (s.plan.runs || []).length > 0 || (s.plan.blocks || []).length > 0;
+  const weekBusy = projects.length > 0 || (s.plan.runs || []).some((r) => inWeek(jobs.get(r.jobId))) || (s.plan.blocks || []).length > 0;
   $('#week-idle').hidden = weekBusy;
   for (const el of $$('[data-week-busy]')) el.hidden = !weekBusy;
   $('#projects-side').hidden = projects.length === 0;
@@ -652,7 +656,7 @@ function renderWeek(s, jobs) {
     const kids = [];
     for (const r of s.plan.runs || []) {
       const j = jobs.get(r.jobId);
-      if (!j || j.project !== p.name) continue;
+      if (!inWeek(j) || j.project !== p.name) continue;
       const l = Math.max(0, pct(r.start)), rr = Math.min(100, pct(r.end));
       if (rr <= 0 || l >= 100) continue;
       kids.push(h('div', {

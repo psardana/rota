@@ -484,9 +484,6 @@ func (s *Service) SessionEvent(ev enforce.SessionEvent) (enforce.SessionReply, e
 			j.Name = j.Project + ": " + j.Name
 		}
 		j.State, j.StartedAt, j.LastCheckin, j.Runs = model.StateRunning, now, now, 1
-		if err := s.st.EnsureProject(j.Project, j.Dir); err != nil {
-			return enforce.SessionReply{}, err
-		}
 		if j, err = s.st.AddJob(j); err != nil {
 			return enforce.SessionReply{}, err
 		}
@@ -632,7 +629,7 @@ func (s *Service) sessionActLocked(j model.Job, d gate.Decision, set model.Setti
 		e.backstop[j.ID] = key
 		switch {
 		case len(stopped) > 0:
-			s.event("warn", "backstop", j.ID, fmt.Sprintf("%s is past its wrap-up time (%s). Rota stopped its heavy processes: %s. The agent itself keeps running.", j.Name, clock(deadline), strings.Join(stopped, ", ")), true)
+			s.event("warn", model.EventNeedsYou, j.ID, fmt.Sprintf("%s is past its wrap-up time (%s). Rota stopped its heavy processes: %s. The agent itself keeps running.", j.Name, clock(deadline), strings.Join(stopped, ", ")), true)
 		case first:
 			s.event("warn", "backstop", j.ID, fmt.Sprintf("%s is past its wrap-up time (%s) and has not ended its turn. It has no heavy processes to stop; the agent itself is left running.", j.Name, clock(deadline)), true)
 		}
@@ -643,7 +640,7 @@ func (s *Service) sessionActLocked(j model.Job, d gate.Decision, set model.Setti
 		j.Enforce.ResumePending = false
 		if !e.ok {
 			_ = s.st.SaveJob(j)
-			s.event("info", "session", j.ID, fmt.Sprintf("%s can continue now. Resume it in %s with: %s", j.Name, j.Dir, j.Enforce.Resume), true)
+			s.event("info", model.EventNeedsYou, j.ID, fmt.Sprintf("%s can continue now. Resume it in %s with: %s", j.Name, j.Dir, j.Enforce.Resume), true)
 			return
 		}
 		env := []string{}
@@ -656,7 +653,7 @@ func (s *Service) sessionActLocked(j model.Job, d gate.Decision, set model.Setti
 		}
 		if err != nil {
 			_ = s.st.SaveJob(j)
-			s.event("warn", "session", j.ID, fmt.Sprintf("Could not resume %s (%v). Resume it in %s with: %s", j.Name, err, j.Dir, j.Enforce.Resume), true)
+			s.event("warn", model.EventNeedsYou, j.ID, fmt.Sprintf("Could not resume %s (%v). Resume it in %s with: %s", j.Name, err, j.Dir, j.Enforce.Resume), true)
 			return
 		}
 		j.Enforce.TaskID = id

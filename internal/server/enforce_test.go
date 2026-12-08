@@ -313,7 +313,7 @@ func TestBackstopStopsChildrenNotTheAgent(t *testing.T) {
 		t.Fatalf("the session itself keeps running: %s %+v", j.State, j.Enforce)
 	}
 	ev, _ := s.st.Events(5, 0)
-	if len(ev) == 0 || ev[0].Kind != "backstop" || ev[0].Level != "warn" {
+	if len(ev) == 0 || ev[0].Kind != model.EventNeedsYou || ev[0].Level != "warn" {
 		t.Fatalf("Pi is told: %+v", ev)
 	}
 }
@@ -385,4 +385,36 @@ func TestEnforcedCommandActivityIsShort(t *testing.T) {
 		}
 	}
 	t.Fatal("a plain job lost its go line")
+}
+
+func TestHookJobsStayOutOfTheWeekAndTheFeed(t *testing.T) {
+	s, clock, _, _ := enforced(t)
+	ev := enforce.SessionEvent{Tool: "codex", Session: "quiet", Dir: "/tmp/sample-app", Event: enforce.EventStart}
+	r, err := s.SessionEvent(ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Announce(model.Job{Name: "render", Project: "sample-app", CPU: 4, RAMGB: 4, EstMin: 30,
+		Enforce: &model.Enforcement{Command: "ffmpeg -i a b", ParentJob: r.JobID}}, false); err != nil {
+		t.Fatal(err)
+	}
+	_, changes, _ := s.AddBlock(model.Block{Start: *clock, End: clock.Add(time.Hour)})
+	if len(changes) != 0 {
+		t.Fatalf("the block's feed line should not list hook jobs: %v", changes)
+	}
+	snap, err := s.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Projects) != 0 {
+		t.Fatalf("a session does not make a project: %+v", snap.Projects)
+	}
+	for _, e := range snap.Events {
+		if e.JobID != 0 {
+			t.Fatalf("nothing about hook jobs belongs in the feed: %+v", e)
+		}
+	}
+	if len(snap.Jobs) != 2 || len(snap.Plan.Runs) == 0 {
+		t.Fatalf("they still take part in the plan: %d jobs, %d runs", len(snap.Jobs), len(snap.Plan.Runs))
+	}
 }

@@ -208,6 +208,10 @@ type UsageReading struct {
 	ResetsAt time.Time `json:"resetsAt,omitempty"`
 }
 
+// EventNeedsYou is the kind of a feed line the person has to see even though
+// it is about a job made by agent hooks.
+const EventNeedsYou = "needs-you"
+
 // Event is one line of the activity feed.
 type Event struct {
 	ID    int64     `json:"id"`

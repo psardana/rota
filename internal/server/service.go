@@ -96,8 +96,10 @@ func (s *Service) Announce(j model.Job, ask bool) (Answer, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.st.EnsureProject(j.Project, j.Dir); err != nil {
-		return Answer{}, err
+	if !j.FromHooks() {
+		if err := s.st.EnsureProject(j.Project, j.Dir); err != nil {
+			return Answer{}, err
+		}
 	}
 	j, err := s.st.AddJob(j)
 	if err != nil {
@@ -486,6 +488,11 @@ func (s *Service) describeChanges(before, after gate.Result, jobs []model.Job) [
 	}
 	var out []string
 	moved := gate.Moved(before, after)
+	for id := range moved {
+		if j := byID[id]; j.FromHooks() {
+			delete(moved, id)
+		}
+	}
 	ids := make([]int64, 0, len(moved))
 	for id := range moved {
 		ids = append(ids, id)
@@ -500,7 +507,7 @@ func (s *Service) describeChanges(before, after gate.Result, jobs []model.Job) [
 		}
 	}
 	for _, j := range jobs {
-		if j.State != model.StateRunning {
+		if j.State != model.StateRunning || j.FromHooks() {
 			continue
 		}
 		b, a := before.Decisions[j.ID], after.Decisions[j.ID]
@@ -628,7 +635,7 @@ func weekOf(r gate.Result, jobs []model.Job, projects []model.Project) []Project
 		}
 	}
 	for _, j := range jobs {
-		if j.Project != "" && !j.Planned && j.Active() {
+		if j.Project != "" && !j.Planned && j.Active() && !j.FromHooks() {
 			get(j.Project, j.Dir).Unplanned++
 		}
 	}
