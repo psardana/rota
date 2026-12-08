@@ -5,8 +5,8 @@
 class Rota < Formula
   desc "Gatekeeper that shares one machine between coding agents and scripts"
   homepage "https://github.com/psardana/rota"
-  url "https://github.com/psardana/rota/archive/refs/tags/v0.1.3.tar.gz"
-  sha256 "767f2c70eb853e074ecec5b2db75a775b89328c9806ba7967367e98b527f847c"
+  url "https://github.com/psardana/rota/archive/refs/tags/v0.1.4.tar.gz"
+  sha256 "72e8bff254b001fbe1c50e2b1f5dcb1084ca0a7a32f9df85716128b68743e3e0"
   license "MIT"
   head "https://github.com/psardana/rota.git", branch: "main"
 
