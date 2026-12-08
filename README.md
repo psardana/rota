@@ -413,11 +413,18 @@ tabs. The week plan and the activity feed leave sessions out, along with the
 commands their hooks queue: those two show what you or an agent booked or
 announced.
 
-Heavy commands a session
+Rota also watches what each session's commands really use. One that takes 3
+cores or 8 GB for 30 seconds shows up as **noticed** on the Jobs tab, whatever
+it is called. Rota only records it. It sees the session's own processes, so
+work done by a separate server (a local model server, a container) is missed:
+announce that.
+
+By default, heavy commands a session
 runs (browser and UI tests, renders and other media or model work; see the
 built-in list in `internal/enforce/classify.go`, or set your own patterns) go
 through `rota run --enforce`. Builds and unit tests run as they are, and so does
-`ffmpeg` when it only grabs a few frames or makes a still image. A heavy
+`ffmpeg` when it only grabs a few frames or makes a still image. To stop queueing commands by their name and only notice
+them, untick it under Enforcer mode in Settings. Either way, a heavy
 command that would run into your blocked time is turned away with the reason,
 so the agent can do something else. Before your
 time starts, the session is told to reach a safe stopping point and end its

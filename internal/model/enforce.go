@@ -1,7 +1,10 @@
 package model
 
 // Kinds of job besides agent and shell.
-const KindSession = "session" // a live agent session that reports through hooks
+const (
+	KindSession = "session" // a live agent session that reports through hooks
+	KindNoticed = "noticed" // a command of a session that Rota saw using a lot
+)
 
 // Enforcement is what Rota keeps about a job it really controls, rather than
 // only advises. Plain commands opt in with --enforce and run through a
@@ -17,6 +20,7 @@ type Enforcement struct {
 
 	// The agent session that ran this command, if any.
 	ParentJob int64 `json:"parentJob,omitempty"`
+	PID       int   `json:"pid,omitempty"` // a noticed command's process
 
 	// Session jobs.
 	Session       string `json:"session,omitempty"`       // the tool's session id
@@ -30,7 +34,7 @@ type Enforcement struct {
 }
 
 // FromHooks reports whether an agent's hooks made the job: a live session, or
-// a command one of them sent through the queue. Nobody booked or announced
+// a command one of them sent through the queue or was seen running. Nobody booked or announced
 // these, so the week plan and the activity feed leave them out. They still
 // count for what the machine can take.
 func (j *Job) FromHooks() bool {
@@ -46,6 +50,7 @@ type EnforceSettings struct {
 	Parallel      int      `json:"parallel"`      // that group's parallel limit, a backstop to Rota's own plan
 	GraceMin      int      `json:"graceMin"`      // how long past its wrap-up time a session gets before the backstop
 	HeavyPatterns []string `json:"heavyPatterns"` // commands the hooks send through Rota; empty means the built-in list
+	CatchOff      bool     `json:"catchOff"`      // do not queue commands by their name; only notice what they use
 	ResumeAuto    bool     `json:"resumeAuto"`    // resume sessions that wrapped up for Rota once the machine is free
 	StopCPU       float64  `json:"stopCpu"`       // backstop: a child using this many percent of a core is heavy
 	StopRAMGB     float64  `json:"stopRamGB"`     // backstop: or this much memory

@@ -100,6 +100,9 @@ func (a res) fits(b res) bool {
 	return b.cpu <= a.cpu+1e-9 && b.ram <= a.ram+1e-9 && b.gpu <= a.gpu+1e-9
 }
 func need(j *model.Job) res {
+	if j.Kind == model.KindNoticed { // the measured load has it already
+		return res{}
+	}
 	if frozen(j) { // its memory is still held; only its cores come back on resume
 		return res{j.CPU, 0, 0}
 	}
@@ -658,7 +661,7 @@ func whenFits(j *model.Job, n res, total res, occ []occupant, stopped []*model.J
 func preempt(out *Result, jobs []*model.Job, occ []occupant, now time.Time, total, external res, set model.Settings) {
 	var running []*model.Job
 	for _, j := range jobs {
-		if j.State == model.StateRunning {
+		if j.State == model.StateRunning && j.Kind != model.KindNoticed { // those cannot be asked
 			running = append(running, j)
 		}
 	}

@@ -301,8 +301,11 @@ function answer(j, d, now) {
   if (e && j.kind === 'session') {
     const sub = [];
     if (j.state === 'running') sub.push('Never frozen');
-    const routed = (state.jobs || []).filter((c) => c.enforce && c.enforce.parentJob === j.id).length;
+    const kids = (state.jobs || []).filter((c) => c.enforce && c.enforce.parentJob === j.id);
+    const seen = kids.filter((c) => c.kind === 'noticed').length;
+    const routed = kids.length - seen;
     if (routed) sub.push(routed + (routed === 1 ? ' heavy command' : ' heavy commands') + ' sent through Rota');
+    if (seen) sub.push(seen + (seen === 1 ? ' heavy command' : ' heavy commands') + ' noticed');
     if (e.stopped) sub.push('backstop stopped ' + e.stopped + (e.stopped === 1 ? ' process' : ' processes'));
     if (j.state === 'paused' && e.resumePending) {
       const until = d && !isZero(d.until) ? ' after ' + when(d.until, now) : ' when there is room';
@@ -394,6 +397,7 @@ function enforceTags(j) {
   const e = j.enforce;
   if (!e) return null;
   if (j.kind === 'session') return h('span', { class: 'tag session' }, 'Live session · hooks');
+  if (j.kind === 'noticed') return h('span', { class: 'tag session', title: 'Rota saw this command use a lot for 30 seconds. It only watches it.' }, 'Noticed');
   const tags = [];
   if (e.backend) tags.push(h('span', { class: 'tag enf' }, 'Enforced' + (e.taskId >= 0 ? ' · ' + e.backend + ' task ' + e.taskId : '')));
   if (e.escapes) tags.push(h('span', { class: 'tag escape', title: e.escapes }, 'Not fully enforceable'));
@@ -420,7 +424,7 @@ function jobActions(j, active) {
   } else if (j.enforce && j.enforce.backend) {
     acts.push(h('button', { class: 'btn small', type: 'button', 'aria-label': 'Log of ' + j.name, onclick: () => openLog(j.id) }, 'Log'));
     if (active) acts.push(h('button', { class: 'btn small', type: 'button', 'aria-label': 'Stop ' + j.name, onclick: () => cancelJob(j) }, 'Stop'));
-  } else if (active) {
+  } else if (active && j.kind !== 'noticed') {
     acts.push(h('button', { class: 'btn small', type: 'button', 'aria-label': 'Cancel ' + j.name, onclick: () => cancelJob(j) }, 'Cancel'));
   }
   return h('span', { class: 'acts' }, acts);
@@ -501,7 +505,7 @@ $('#log-copy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(logPath); $('#log-copy').textContent = 'Copied'; setTimeout(() => { $('#log-copy').textContent = 'Copy path'; }, 1500); } catch (e) { /* clipboard refused */ }
 });
 
-// The commands a session sent through Rota.
+// The commands a session sent through Rota, and those Rota noticed.
 const cmdsDlg = $('#cmds-dialog');
 function openCommands(session) {
   const kids = (state.jobs || []).filter((c) => c.enforce && c.enforce.parentJob === session.id).reverse();
@@ -509,7 +513,7 @@ function openCommands(session) {
   $('#cmds-list').replaceChildren(...kids.map((c) => h('div', { class: 'cmd' },
     h('span', {}, h('div', {}, c.enforce.command || c.name), h('div', { class: 'muted small' }, answer(c, state.plan.decisions[c.id], D(state.now))[0])),
     h('span', { class: 'muted small' }, isZero(c.createdAt) ? '' : when(c.createdAt, D(state.now))),
-    h('button', { class: 'btn small', type: 'button', onclick: () => { cmdsDlg.close(); openLog(c.id); } }, 'Log'))));
+    c.kind === 'noticed' ? null : h('button', { class: 'btn small', type: 'button', onclick: () => { cmdsDlg.close(); openLog(c.id); } }, 'Log'))));
   cmdsDlg.showModal();
 }
 $('#cmds-close').addEventListener('click', () => cmdsDlg.close());
@@ -876,6 +880,7 @@ function fillEnforce(set) {
   eForm.stopCpu.value = e.stopCpu ?? 80;
   eForm.stopRamGB.value = e.stopRamGB ?? 2;
   eForm.resumeAuto.checked = !!e.resumeAuto;
+  eForm.catch.checked = !e.catchOff;
   enforceFilled = true;
 }
 eForm.addEventListener('submit', async (ev) => {
@@ -885,7 +890,7 @@ eForm.addEventListener('submit', async (ev) => {
   const set = Object.assign({}, state.settings, {
     enforce: Object.assign({}, state.settings.enforce, {
       group: eForm.group.value.trim(), parallel: +eForm.parallel.value, graceMin: +eForm.graceMin.value,
-      stopCpu: +eForm.stopCpu.value, stopRamGB: +eForm.stopRamGB.value, resumeAuto: eForm.resumeAuto.checked,
+      stopCpu: +eForm.stopCpu.value, stopRamGB: +eForm.stopRamGB.value, resumeAuto: eForm.resumeAuto.checked, catchOff: !eForm.catch.checked,
     }),
   });
   try {

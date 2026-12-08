@@ -31,6 +31,10 @@ type enforcer struct {
 	pauseSeen map[int64]time.Time // the earliest stop time a session was given
 	backstop  map[int64]string    // which deadline the backstop already acted on
 	escaped   map[int64]bool      // jobs whose escaping processes were reported
+
+	cmdline   func(pid int) string
+	watched   map[int]*watched // by the process id of an agent's direct child
+	watchedAt time.Time
 }
 
 // SetEnforcer turns enforcer mode on with a backend. Rota keeps the logs of
@@ -39,7 +43,8 @@ func (s *Service) SetEnforcer(b enforce.Backend, dataDir string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.enf = enforcer{backend: b, dataDir: dataDir, procs: enforce.ReadProcs, terminate: enforce.Terminate,
-		pauseSeen: map[int64]time.Time{}, backstop: map[int64]string{}, escaped: map[int64]bool{}}
+		pauseSeen: map[int64]time.Time{}, backstop: map[int64]string{}, escaped: map[int64]bool{},
+		cmdline: enforce.CommandLine, watched: map[int]*watched{}}
 }
 
 // EnforceStatus says whether enforcer mode can run.
@@ -542,8 +547,8 @@ func (s *Service) SessionEvent(ev enforce.SessionEvent) (enforce.SessionReply, e
 			reply.Reason = "Rota (the scheduler that shares this machine) says not now: " + forAgent(d.Reason) + ". This heavy command would not finish in time. Save your work, start no heavy commands, and end your turn."
 			break
 		}
-		if !s.enf.ok {
-			tell() // no backend: Rota can only advise
+		if !s.enf.ok || set.Enforce.CatchOff {
+			tell() // no backend, or the person wants commands left alone: Rota only advises
 			break
 		}
 		short := strings.TrimSpace(strings.SplitN(cmd, "\n", 2)[0]) // a heredoc's first line is enough

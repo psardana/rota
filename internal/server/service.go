@@ -809,6 +809,7 @@ func (s *Service) Tick() {
 	}
 	s.machine = m
 	s.enforceSyncLocked()
+	s.watchLocked()
 	s.noticeLocked()
 	s.enforceActLocked()
 }
