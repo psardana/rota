@@ -294,14 +294,15 @@ func (s *Service) enforceSyncLocked() {
 		switch {
 		case !ok:
 			if j.Kind != model.KindSession && (j.State == model.StateRunning || j.Enforce.Frozen) {
-				j.Enforce.Frozen = false
+				j.State, j.Enforce.Frozen = model.StateRunning, false // only a running job can finish
 				_ = s.st.SaveJob(j)
 				_, _ = s.finishLocked(j.ID, "failed", "its task is gone from "+e.backend.Name())
 			}
 		case t.Status == enforce.TaskDone:
-			if j.State != model.StateRunning {
-				continue // a resumed session's task, or one that ended while Rota was away
+			if j.State != model.StateRunning && !j.Enforce.Frozen {
+				continue // a resumed session's task
 			}
+			j.State = model.StateRunning // a frozen command that was killed has ended too
 			s.keepLog(&j)
 			code := t.Exit
 			j.Enforce.Exit, j.Enforce.Frozen = &code, false
@@ -313,6 +314,17 @@ func (s *Service) enforceSyncLocked() {
 				_, _ = s.finishLocked(j.ID, "ok", "")
 			} else {
 				_, _ = s.finishLocked(j.ID, "failed", fmt.Sprintf("exit %d (%s); log: rota logs %d", code, strings.ToLower(t.Result), j.ID))
+			}
+		case j.State == model.StateRunning && j.Kind != model.KindSession && t.Status == enforce.TaskStashed:
+			// Rota stopped between giving the go and starting the task.
+			if err := e.backend.Start(j.Enforce.TaskID); err != nil {
+				_, _ = s.finishLocked(j.ID, "failed", "could not start its task")
+			}
+		case j.State == model.StateRunning && j.Kind != model.KindSession && j.Enforce.Frozen:
+			// The same, between giving the go and resuming it.
+			if t.Status != enforce.TaskPaused || e.backend.Resume(j.Enforce.TaskID) == nil {
+				j.Enforce.Frozen, j.LastCheckin = false, now
+				_ = s.st.SaveJob(j)
 			}
 		case j.State == model.StateRunning && j.Kind != model.KindSession:
 			// The backend vouches for it, so it never counts as lost.
