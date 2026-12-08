@@ -804,7 +804,10 @@ func cmdFeed(args []string) int {
 	if err := call("GET", "/api/events", nil, &ev); err != nil {
 		return die(err)
 	}
-	for i := len(ev) - 1; i >= 0 && i >= len(ev)-30; i-- {
+	if len(ev) > 30 {
+		ev = ev[:30] // newest first
+	}
+	for i := len(ev) - 1; i >= 0; i-- {
 		e := ev[i]
 		mark := " "
 		if e.Level == "warn" {
