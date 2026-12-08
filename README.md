@@ -119,6 +119,9 @@ An answer takes into account:
   Rota counts both what jobs declared and what the machine is really using, and keeps
   the total under your limit (85% of the CPU and all but 4 GB of memory by
   default).
+- **Named resources.** A job can say it needs a login, a port or a shared
+  database, and [takes turns](#logins-ports-and-shared-databases) with others
+  that do.
 - **Your blocked time.** The machine is open to jobs around the clock until you
   block time. A job that would run into your time waits until after it.
 
@@ -261,12 +264,34 @@ on their own, give them the [instructions for coding agents](#instructions-for-c
 If a slot is taken, Rota books the nearest free one and says so. Booked work goes
 before ad-hoc work of the same priority.
 
+### Logins, ports and shared databases
+
+Agents often collide on something other than the machine: a release tool's
+login token, a dev server's port, one shared Postgres, a repo's git lock. Name
+it, and jobs that need it take turns.
+
+```sh
+id=$(rota add --name "publish" --needs release-login --est 10m)
+trap 'rota done "$id" 2>/dev/null || rota cancel "$id"' EXIT
+rota wait "$id" && ./release.sh
+```
+
+- A name holds **one job at a time**. To let more share it, run
+  `rota resource set test-db 3`.
+- Names are yours to choose (`port:5432`, `git:web-app`), and a job can need
+  several. It starts only when it can have all of them and its CPU, memory and
+  GPU.
+- `rota resource ls`, `rota status` and the dashboard show who has what.
+- Rota coordinates the jobs that ask. It does not check whether a port is in
+  use, and it cannot stop a process that never asked.
+
 ### For you
 
 | Command                  | What it does                                  |
 | ------------------------ | --------------------------------------------- |
 | `rota open`              | Opens the dashboard.                          |
 | `rota status`            | Shows the load now and what runs next.        |
+| `rota resource ls`       | Shows who holds each named resource.          |
 | `rota block add --for 2h`| Keeps the machine to yourself for two hours.  |
 | `rota feed`              | Shows what Rota decided, and why.             |
 
@@ -293,6 +318,9 @@ run as they are.
 - **Announce ad-hoc jobs and wait for a go.** Run
   `id=$(rota add --name "<project>: <what>" --est <time> --cpu <cores> --ram <GB>)`,
   then `rota wait "$id"`. Never start heavy work before Rota says go.
+- **Name what only one job may use.** For a release login, a fixed port, a
+  shared database or the like, add `--needs <name>` and wait for a go, even if
+  the job is light.
 - **Check in while running.** Run `rota checkin "$id"` every few minutes. Exit
   code 0 means continue. 10 means wrap up by the time given, and 11 means pause.
 - **Stop cleanly when told.** On wrap up or pause, reach a safe point, save

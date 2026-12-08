@@ -23,6 +23,13 @@ available).
 4. When it stops, call `rota_done`: result `ok`, `failed` (with a `note`), or
    `paused` after a wrap-up or pause. Tell the user where you stopped.
 
+## Logins, ports and shared databases
+
+If the work uses something only one job may use at a time (a release tool's
+login, a fixed port, a shared database), pass it in `needs`, e.g.
+`["release-login"]`, even when the work is light. Start only on **GO**, and call
+`rota_done` as soon as you have finished with it.
+
 ## Known and recurring work
 
 Book it a week ahead with `rota_book`, using `at` (`"tue 22:00"`) for one-off

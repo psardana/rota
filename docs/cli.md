@@ -47,6 +47,7 @@ Every `rota` command, grouped by who uses it. `rota help` prints the same list.
 | `--cpu CORES` | Cores the job needs. |
 | `--ram GB` | Memory the job needs. |
 | `--gpu PERCENT` | Share of the GPU the job needs. |
+| `--needs NAME` | A [named resource](#named-resources) it holds while running. Repeat, or separate with commas. Also works on `run`. |
 | `--usage TOOL:PERCENT` | Expected spend of a tool's usage limit. Repeat for several tools. |
 | `--at TIME` | Run once at a time. |
 | `--cron "0 2 * * *"` | Run on a five-field cron schedule. |
@@ -70,6 +71,24 @@ Every `rota` command, grouped by who uses it. `rota help` prints the same list.
 | `rota usage set TOOL PERCENT [--resets TIME]` | Records how much of a tool's usage limit is spent. |
 | `rota usage` | Shows the recorded usage levels. |
 | `rota priority ID LEVEL` | Changes a job's priority. |
+
+## Named resources
+
+For anything only so many jobs may use at once that is not CPU, memory or GPU:
+a login token, a port, a shared database, a git lock.
+
+| Command | What it does |
+| --- | --- |
+| `rota resource ls` | Shows each resource, who holds it and how many wait. |
+| `rota resource set NAME CAPACITY` | Lets that many jobs hold it at once. |
+| `rota resource rm NAME` | Goes back to one at a time. |
+
+A name takes letters, digits, `.`, `_`, `:` and `-`, and needs no setting up:
+until you set a capacity, one job holds it at a time. A job gets its names with
+its go and gives them back when it says it is done or paused. A command Rota
+froze in enforcer mode keeps them, because it is still holding the thing. A job
+that is announced but gives up waiting keeps its place in the queue, so cancel
+it.
 
 ## Enforcer mode (optional, needs pueue)
 
