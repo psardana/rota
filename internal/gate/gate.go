@@ -169,7 +169,13 @@ func Plan(st State) Result {
 			}
 		}
 		out.Decisions[j.ID] = d
-		occ = append(occ, occupant{j, j.StartedAt, end, need(j)})
+		// The plan's clock is cut to the second, so a job that started within
+		// this second must not count as starting later.
+		from := j.StartedAt
+		if from.After(now) {
+			from = now
+		}
+		occ = append(occ, occupant{j, from, end, need(j)})
 		declared = declared.add(need(j))
 		out.Runs = append(out.Runs, Run{JobID: j.ID, Start: j.StartedAt, End: end, Running: true})
 	}
