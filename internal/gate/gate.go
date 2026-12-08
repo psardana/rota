@@ -7,6 +7,7 @@ package gate
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -180,11 +181,13 @@ func Plan(st State) Result {
 		out.Runs = append(out.Runs, Run{JobID: j.ID, Start: j.StartedAt, End: end, Running: true})
 	}
 
-	// Frozen jobs keep their memory until they resume and finish.
+	// Frozen jobs keep their memory and named resources until they resume and finish.
+	var stopped []*model.Job
 	held := res{}
 	for _, j := range jobs {
 		if frozen(j) {
 			held = held.add(res{0, j.RAMGB, j.GPU})
+			stopped = append(stopped, j)
 		}
 	}
 	declared = declared.add(held)
@@ -235,6 +238,8 @@ func Plan(st State) Result {
 			}
 		}
 		free := avail.sub(used)
+		names := holders(holding, stopped, placed)
+		var reserved []reservation
 
 		// Eligible jobs at t, highest priority first.
 		type cand struct {
@@ -277,10 +282,30 @@ func Plan(st State) Result {
 			j := c.j
 			n := need(j)
 			end := t.Add(j.Est())
-			if free.fits(n) && (shadow.IsZero() || !end.After(shadow)) {
+			busy := busyName(names, j, set)
+			// Higher jobs waiting for a named resource keep their share of
+			// whatever this one would still hold when their turn comes.
+			kept := ""
+			for _, r := range reserved {
+				if !end.After(r.from) {
+					continue
+				}
+				if !spare(avail, occ, reserved, r.from).fits(n) {
+					kept = r.job.Name
+				}
+				for _, name := range j.Needs {
+					if slices.Contains(r.job.Needs, name) && len(others(names[name], j))+1 >= set.Capacity(name) {
+						kept = r.job.Name
+					}
+				}
+			}
+			if busy == "" && kept == "" && free.fits(n) && (shadow.IsZero() || !end.After(shadow)) {
 				placed[j] = true
 				occ = append(occ, occupant{j, t, end, n})
 				free = free.sub(n)
+				for _, name := range j.Needs {
+					names[name] = append(others(names[name], j), j)
+				}
 				out.Runs = append(out.Runs, Run{JobID: j.ID, Next: occurrence[j], Start: t, End: end})
 				if j.Repeats() && occurrence[j] < 60 {
 					// Plan its following runs too, so the week ahead is complete.
@@ -293,18 +318,29 @@ func Plan(st State) Result {
 				continue
 			}
 			if _, seen := firstReason[j.ID]; !seen && occurrence[j] == 0 {
-				if !free.fits(n) {
+				if busy != "" {
+					firstReason[j.ID] = waitingFor(busy, others(names[busy], j))
+				} else if !free.fits(n) {
 					firstReason[j.ID] = fmt.Sprintf("needs %s; %s free", n, clampPos(free))
 					if external.ram > 0.5 && n.ram > free.ram {
 						firstReason[j.ID] += fmt.Sprintf(" (other apps use %.0f GB)", external.ram)
 					}
 				} else {
-					firstReason[j.ID] = "a higher-priority job (" + shadowName + ") goes first"
-					firstBlocker[j.ID] = shadowName
+					first := shadowName
+					if kept != "" {
+						first = kept
+					}
+					firstReason[j.ID] = "a higher-priority job (" + first + ") goes first"
+					firstBlocker[j.ID] = first
 				}
 			}
-			if !free.fits(n) {
-				s := whenFits(n, avail, occ, t)
+			switch {
+			case busy != "":
+				// Only the name holds it back, or holds it back too: others may
+				// use the machine meanwhile.
+				reserved = append(reserved, reservation{j, n, whenFits(j, n, avail, occ, stopped, placed, set, t)})
+			case !free.fits(n):
+				s := whenFits(j, n, avail, occ, stopped, placed, set, t)
 				if shadow.IsZero() || s.Before(shadow) {
 					shadow, shadowName = s, j.Name
 				}
@@ -516,8 +552,83 @@ func hm(s string) (int, error) {
 	return t.Hour()*60 + t.Minute(), nil
 }
 
-// whenFits is the earliest time from t on when n fits, given the occupants' ends.
-func whenFits(n res, total res, occ []occupant, t time.Time) time.Time {
+// reservation is a higher job's claim on what it needs once its named
+// resource is free.
+type reservation struct {
+	job  *model.Job
+	need res
+	from time.Time
+}
+
+// spare is what is left at t for jobs below the reservations: the runs still
+// going then, and the share of each reservation due by then, are taken off.
+func spare(total res, occ []occupant, reserved []reservation, t time.Time) res {
+	for _, o := range occ {
+		if o.end.After(t) {
+			total = total.sub(o.need)
+		}
+	}
+	for _, r := range reserved {
+		if !r.from.After(t) {
+			total = total.sub(r.need)
+		}
+	}
+	return total
+}
+
+// holders lists who has each named resource: the runs going on, and frozen
+// jobs that have not been given their next turn.
+func holders(holding []occupant, stopped []*model.Job, placed map[*model.Job]bool) map[string][]*model.Job {
+	out := map[string][]*model.Job{}
+	for _, o := range holding {
+		for _, name := range o.job.Needs {
+			out[name] = append(out[name], o.job)
+		}
+	}
+	for _, j := range stopped {
+		if !placed[j] {
+			for _, name := range j.Needs {
+				out[name] = append(out[name], j)
+			}
+		}
+	}
+	return out
+}
+
+// others leaves j out of a list of holders: a frozen job already has its own.
+func others(list []*model.Job, j *model.Job) []*model.Job {
+	return slices.DeleteFunc(slices.Clone(list), func(h *model.Job) bool { return h.ID == j.ID })
+}
+
+// busyName is the first resource j needs that others fill, or "".
+func busyName(names map[string][]*model.Job, j *model.Job, set model.Settings) string {
+	for _, name := range j.Needs {
+		if len(others(names[name], j)) >= set.Capacity(name) {
+			return name
+		}
+	}
+	return ""
+}
+
+// waitingFor says why a named resource is not free: someone has it, or a job
+// ahead in the queue takes it first.
+func waitingFor(name string, list []*model.Job) string {
+	if len(list) == 0 {
+		return "waiting for " + name
+	}
+	who := list[0].Name
+	if len(list) > 1 {
+		who = fmt.Sprintf("%s and %d more", who, len(list)-1)
+	}
+	if list[0].State == model.StateWaiting {
+		return fmt.Sprintf("waiting for %s: %s is ahead in the queue", name, who)
+	}
+	return fmt.Sprintf("waiting for %s, held by %s", name, who)
+}
+
+// whenFits is the earliest time from t on when j fits, hardware and named
+// resources both, given the occupants' ends.
+func whenFits(j *model.Job, n res, total res, occ []occupant, stopped []*model.Job, placed map[*model.Job]bool, set model.Settings, t time.Time) time.Time {
 	var ends []time.Time
 	for _, o := range occ {
 		if o.end.After(t) {
@@ -527,12 +638,14 @@ func whenFits(n res, total res, occ []occupant, t time.Time) time.Time {
 	sort.Slice(ends, func(a, b int) bool { return ends[a].Before(ends[b]) })
 	for _, e := range ends {
 		used := res{}
+		var holding []occupant
 		for _, o := range occ {
 			if o.end.After(e) && !o.start.After(e) {
 				used = used.add(o.need)
+				holding = append(holding, o)
 			}
 		}
-		if total.sub(used).fits(n) {
+		if total.sub(used).fits(n) && busyName(holders(holding, stopped, placed), j, set) == "" {
 			return e
 		}
 	}

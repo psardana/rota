@@ -106,6 +106,7 @@ var jobProps = map[string]any{
 	"cpu":      prop("number", "CPU cores it expects to use."),
 	"ram":      prop("number", "Memory in GB."),
 	"gpu":      prop("number", "Percent of the GPU."),
+	"needs":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": `Named resources it must have to itself while running, e.g. ["release-login", "port:5432"].`},
 	"usage":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": `Expected usage-limit spend per tool, e.g. ["claude:20"]. Only ever a warning.`},
 }
 
@@ -122,6 +123,7 @@ func withProps(extra map[string]any) map[string]any {
 
 func jobFlags(a mcpArgs, out []string) []string {
 	out = a.flags(out, "name", "project", "dir", "tool", "detail", "priority", "est", "cpu", "ram", "gpu")
+	out = a.list(out, "needs", "needs")
 	return a.list(out, "usage", "usage")
 }
 

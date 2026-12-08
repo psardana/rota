@@ -69,6 +69,7 @@ Options for add and book:
   --tool claude|codex|opencode|gemini|script   --dir PATH   --detail TEXT
   --priority low|normal|high|urgent            --est 45m
   --cpu CORES  --ram GB  --gpu PERCENT         --usage TOOL:PERCENT (repeat)
+  --needs NAME (repeat): a login, port or database only so many jobs may use at once
   --at TIME  --cron "0 2 * * *"  --window 22:00-06:00[@mon,tue]  --idle 10m
   --ask (also ask for a go)  --json
 
@@ -78,6 +79,7 @@ You:
   rota block ls | block rm ID
   rota usage set TOOL PERCENT [--resets TIME] | usage
   rota priority ID low|normal|high|urgent
+  rota resource ls | resource set NAME CAPACITY | resource rm NAME
 
 Agent tools:
   rota mcp                            an MCP server on stdin/stdout, e.g. claude mcp add rota -- rota mcp
@@ -132,6 +134,8 @@ func main() {
 		code = cmdBlock(args)
 	case "usage":
 		code = cmdUsage(args)
+	case "resource", "resources":
+		code = cmdResource(args)
 	case "priority":
 		code = cmdPriority(args)
 	case "open":
@@ -268,6 +272,15 @@ type multi []string
 func (m *multi) String() string     { return strings.Join(*m, ",") }
 func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
 
+// names splits each value at commas, so --needs a,b is the same as two flags.
+func (m multi) names() []string {
+	var out []string
+	for _, v := range m {
+		out = append(out, strings.Split(v, ",")...)
+	}
+	return out
+}
+
 // idAndFlags lets the id come before or after the flags.
 func idAndFlags(fs *flag.FlagSet, args []string) (int64, error) {
 	var pos []string
@@ -391,7 +404,8 @@ func cmdAdd(args []string, book bool) int {
 	idle := fs.String("idle", "", "only when "+platform.The()+" has been idle this long, e.g. 10m")
 	ask := fs.Bool("ask", false, "also ask for a go")
 	asJSON := fs.Bool("json", false, "print JSON")
-	var crons, windows, usages multi
+	var crons, windows, usages, needs multi
+	fs.Var(&needs, "needs", "a named resource it holds while running, e.g. release-login or port:5432 (can repeat)")
 	fs.Var(&crons, "cron", "repeat on this cron schedule (can repeat)")
 	fs.Var(&windows, "window", "only inside this window, e.g. 22:00-06:00 or 09:00-17:00@mon,fri (can repeat)")
 	fs.Var(&usages, "usage", "expected usage-limit spend, e.g. codex:25 (can repeat)")
@@ -445,6 +459,7 @@ func cmdAdd(args []string, book bool) int {
 		}
 		j.Triggers = append(j.Triggers, model.Trigger{Kind: model.TriggerIdle, IdleMin: int(d.Minutes())})
 	}
+	j.Needs = needs.names()
 	for _, u := range usages {
 		p := strings.SplitN(u, ":", 2)
 		if len(p) != 2 {
@@ -729,6 +744,9 @@ func cmdShow(args []string) int {
 	for _, t := range j.Triggers {
 		fmt.Printf("  trigger: %s\n", t)
 	}
+	if len(j.Needs) > 0 {
+		fmt.Printf("  holds while running: %s\n", strings.Join(j.Needs, ", "))
+	}
 	for _, u := range j.Usage {
 		fmt.Printf("  usage: about %.0f%% of %s\n", u.Pct, u.Tool)
 	}
@@ -761,6 +779,11 @@ func cmdStatus(args []string) int {
 		if b.End.After(s.Now) {
 			fmt.Printf("Your time: %s – %s %s\n", when(b.Start), when(b.End), b.Label)
 			break
+		}
+	}
+	for _, r := range s.Named {
+		if len(r.Holders) > 0 || r.Waiting > 0 {
+			fmt.Println(sayResource(r))
 		}
 	}
 	for _, a := range s.Affected {

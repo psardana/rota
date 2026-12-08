@@ -113,6 +113,7 @@ type Job struct {
 	GPU      float64         `json:"gpu"`   // percent of the GPU
 	EstMin   int             `json:"estMin"`
 	Usage    []UsageEstimate `json:"usage,omitempty"`
+	Needs    []string        `json:"needs,omitempty"` // named resources it holds while it runs
 	Triggers []Trigger       `json:"triggers,omitempty"`
 
 	State       string    `json:"state"`
@@ -250,6 +251,17 @@ type Settings struct {
 	LimitWindows   map[string]float64 `json:"limitWindows"`   // hours in each tool's usage window
 	KeepDays       int                `json:"keepDays"`       // finished jobs and activity are deleted after this many days
 	Enforce        EnforceSettings    `json:"enforce"`        // enforcer mode
+	// Resources is how many jobs may hold a named resource at once. A name
+	// that is not listed takes one at a time.
+	Resources map[string]int `json:"resources,omitempty"`
+}
+
+// Capacity is how many jobs may hold the named resource at once.
+func (s Settings) Capacity(name string) int {
+	if n := s.Resources[name]; n > 0 {
+		return n
+	}
+	return 1
 }
 
 // DefaultSettings are used until the person changes them.

@@ -66,7 +66,8 @@ func cmdRun(args []string) int {
 	parent := fs.Int64("parent", 0, "the session job that runs this command")
 	detach := fs.Bool("detach", false, "queue it and return at once")
 	followFor := fs.Duration("follow-for", 0, "show output for at most this long, then hand back (0 = until it ends)")
-	var windows multi
+	var windows, needs multi
+	fs.Var(&needs, "needs", "a named resource it holds while running (can repeat)")
 	fs.Var(&windows, "window", "only inside this window, e.g. 22:00-06:00 (can repeat)")
 	if fs.Parse(args) != nil {
 		return exitUsage
@@ -92,7 +93,7 @@ func cmdRun(args []string) int {
 		return die(err)
 	}
 
-	j := model.Job{Name: *name, Tool: *tool, CPU: *cpu, RAMGB: *ram, GPU: *gpu, Project: *project,
+	j := model.Job{Name: *name, Tool: *tool, CPU: *cpu, RAMGB: *ram, GPU: *gpu, Project: *project, Needs: needs.names(),
 		Enforce: &model.Enforcement{Command: command, ParentJob: *parent}}
 	if j.Name == "" {
 		j.Name = command

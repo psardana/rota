@@ -214,6 +214,11 @@ func validate(j *model.Job) error {
 			return errors.New("a usage estimate is a percent of the limit, 0 to 100")
 		}
 	}
+	needs, err := model.ResourceNames(j.Needs)
+	if err != nil {
+		return err
+	}
+	j.Needs = needs
 	for _, t := range j.Triggers {
 		switch t.Kind {
 		case model.TriggerAt:
@@ -554,6 +559,18 @@ func (s *Service) SaveSettings(set model.Settings) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if set.Resources == nil { // a client that does not edit them keeps them
+		cur, err := s.st.Settings()
+		if err != nil {
+			return err
+		}
+		set.Resources = cur.Resources
+	}
+	for name, n := range set.Resources {
+		if clean, err := model.ResourceName(name); err != nil || clean != name || n < 1 || n > 1000 {
+			return fmt.Errorf("resource %q: a lower-case name and a capacity from 1 to 1000", name)
+		}
+	}
 	return s.st.SaveSettings(set)
 }
 
@@ -669,6 +686,7 @@ type Snapshot struct {
 	Settings model.Settings       `json:"settings"`
 	Noun     string               `json:"noun"` // what to call this computer: "Mac" or "computer"
 	Affected []Affected           `json:"affected"`
+	Named    []Resource           `json:"resources"`
 	Enforce  EnforceStatus        `json:"enforce"` // enforcer mode
 }
 
@@ -701,6 +719,7 @@ func (s *Service) Snapshot() (Snapshot, error) {
 	snap := Snapshot{Now: r.Now, Noun: platform.Noun(), Machine: s.machine, Jobs: all, Plan: r, Blocks: blocks, Usage: usage, Events: events, Settings: set}
 	snap.Projects = weekOf(r, all, projects)
 	snap.Enforce = s.enforceStatusLocked(set, all)
+	snap.Named = resourcesOf(set, all)
 	fillEmpty(&snap)
 	for _, e := range events {
 		if !e.Read {
@@ -737,6 +756,9 @@ func fillEmpty(s *Snapshot) {
 	}
 	if s.Affected == nil {
 		s.Affected = []Affected{}
+	}
+	if s.Named == nil {
+		s.Named = []Resource{}
 	}
 	if s.Plan.Runs == nil {
 		s.Plan.Runs = []gate.Run{}

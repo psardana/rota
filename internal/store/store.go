@@ -138,6 +138,7 @@ func migrate(db *sql.DB) error {
 		"project": "TEXT NOT NULL DEFAULT ''",
 		"planned": "INTEGER NOT NULL DEFAULT 0",
 		"enforce": "TEXT NOT NULL DEFAULT ''",
+		"needs":   "TEXT NOT NULL DEFAULT ''",
 	} {
 		if !have[col] {
 			if _, err := db.Exec("ALTER TABLE jobs ADD COLUMN " + col + " " + def); err != nil {
@@ -182,21 +183,24 @@ func tm(v int64) time.Time {
 }
 
 const jobCols = `id, name, tool, kind, detail, dir, project, planned, priority, cpu, ram_gb, gpu, est_min, usage, triggers, state,
-created_at, updated_at, started_at, last_checkin, finished_at, last_done_at, paused_at, runs, last_result, enforce`
+created_at, updated_at, started_at, last_checkin, finished_at, last_done_at, paused_at, runs, last_result, enforce, needs`
 
 type scanner interface{ Scan(...any) error }
 
 func scanJob(r scanner) (model.Job, error) {
 	var j model.Job
-	var usage, triggers, enforce string
+	var usage, triggers, enforce, needs string
 	var c, u, s, lc, f, ld, p int64
 	err := r.Scan(&j.ID, &j.Name, &j.Tool, &j.Kind, &j.Detail, &j.Dir, &j.Project, &j.Planned, &j.Priority, &j.CPU, &j.RAMGB, &j.GPU,
-		&j.EstMin, &usage, &triggers, &j.State, &c, &u, &s, &lc, &f, &ld, &p, &j.Runs, &j.LastResult, &enforce)
+		&j.EstMin, &usage, &triggers, &j.State, &c, &u, &s, &lc, &f, &ld, &p, &j.Runs, &j.LastResult, &enforce, &needs)
 	if err != nil {
 		return j, err
 	}
 	_ = json.Unmarshal([]byte(usage), &j.Usage)
 	_ = json.Unmarshal([]byte(triggers), &j.Triggers)
+	if needs != "" {
+		_ = json.Unmarshal([]byte(needs), &j.Needs)
+	}
 	if enforce != "" {
 		j.Enforce = &model.Enforcement{}
 		_ = json.Unmarshal([]byte(enforce), j.Enforce)
@@ -217,9 +221,9 @@ func (s *Store) AddJob(j model.Job) (model.Job, error) {
 	}
 	usage, _ := json.Marshal(nonNil(j.Usage))
 	triggers, _ := json.Marshal(nonNilT(j.Triggers))
-	res, err := s.db.Exec(`INSERT INTO jobs (name, tool, kind, detail, dir, project, planned, priority, cpu, ram_gb, gpu, est_min, usage, triggers, state, created_at, updated_at, enforce)
-VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, j.Name, j.Tool, j.Kind, j.Detail, j.Dir, j.Project, j.Planned, j.Priority, j.CPU, j.RAMGB, j.GPU, j.EstMin,
-		string(usage), string(triggers), j.State, ts(now), ts(now), enforceJSON(j.Enforce))
+	res, err := s.db.Exec(`INSERT INTO jobs (name, tool, kind, detail, dir, project, planned, priority, cpu, ram_gb, gpu, est_min, usage, triggers, state, created_at, updated_at, enforce, needs)
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, j.Name, j.Tool, j.Kind, j.Detail, j.Dir, j.Project, j.Planned, j.Priority, j.CPU, j.RAMGB, j.GPU, j.EstMin,
+		string(usage), string(triggers), j.State, ts(now), ts(now), enforceJSON(j.Enforce), needsJSON(j.Needs))
 	if err != nil {
 		return j, err
 	}
@@ -232,6 +236,14 @@ func nonNil(u []model.UsageEstimate) []model.UsageEstimate {
 		return []model.UsageEstimate{}
 	}
 	return u
+}
+
+func needsJSON(n []string) string {
+	if len(n) == 0 {
+		return ""
+	}
+	b, _ := json.Marshal(n)
+	return string(b)
 }
 
 func enforceJSON(e *model.Enforcement) string {
@@ -257,9 +269,9 @@ func (s *Store) SaveJob(j model.Job) error {
 	usage, _ := json.Marshal(nonNil(j.Usage))
 	triggers, _ := json.Marshal(nonNilT(j.Triggers))
 	res, err := s.db.Exec(`UPDATE jobs SET name=?, tool=?, kind=?, detail=?, dir=?, project=?, planned=?, priority=?, cpu=?, ram_gb=?, gpu=?, est_min=?,
-usage=?, triggers=?, state=?, updated_at=?, started_at=?, last_checkin=?, finished_at=?, last_done_at=?, paused_at=?, runs=?, last_result=?, enforce=?
+usage=?, triggers=?, state=?, updated_at=?, started_at=?, last_checkin=?, finished_at=?, last_done_at=?, paused_at=?, runs=?, last_result=?, enforce=?, needs=?
 WHERE id=?`, j.Name, j.Tool, j.Kind, j.Detail, j.Dir, j.Project, j.Planned, j.Priority, j.CPU, j.RAMGB, j.GPU, j.EstMin, string(usage), string(triggers),
-		j.State, ts(j.UpdatedAt), ts(j.StartedAt), ts(j.LastCheckin), ts(j.FinishedAt), ts(j.LastDoneAt), ts(j.PausedAt), j.Runs, j.LastResult, enforceJSON(j.Enforce), j.ID)
+		j.State, ts(j.UpdatedAt), ts(j.StartedAt), ts(j.LastCheckin), ts(j.FinishedAt), ts(j.LastDoneAt), ts(j.PausedAt), j.Runs, j.LastResult, enforceJSON(j.Enforce), needsJSON(j.Needs), j.ID)
 	if err != nil {
 		return err
 	}

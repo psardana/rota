@@ -124,6 +124,7 @@ function render() {
   renderChart(s, jobs);
   renderNow(s);
   renderLimits(s, jobs);
+  renderResources(s);
   const active = s.jobs.filter((j) => ['waiting', 'running', 'paused'].includes(j.state));
   const busy = active.length > 0 || (s.plan.blocks || []).some((b) => D(b.end) > D(s.now) && D(b.start) < new Date(D(s.now).getTime() + 16 * 3600e3));
   $('#load-idle').hidden = busy;
@@ -256,6 +257,21 @@ function renderLimits(s, jobs) {
   $('#limit-note').textContent = notes.join(' ') + (notes.length ? ' This is a warning only; nothing is held back.' : '');
 }
 
+// Named resources: logins, ports and the like that jobs take turns on.
+function renderResources(s) {
+  const list = s.resources || [];
+  $('#resources-card').hidden = list.length === 0;
+  $('#resources').replaceChildren(...list.map((r) => {
+    const bits = [];
+    if (r.holders.length) bits.push('held by ' + r.holders.join(', '));
+    if (r.waiting) bits.push(r.waiting + ' waiting');
+    return h('div', { class: 'limit' },
+      h('span', {}, r.name),
+      h('span', { class: 'muted' }, r.holders.length + ' of ' + r.capacity),
+      h('div', { class: 'muted small', style: 'grid-column:1/-1' }, bits.join(' · ') || 'free'));
+  }));
+}
+
 // ---------- jobs ----------
 
 function triggersText(j) {
@@ -276,6 +292,7 @@ function needsText(j) {
   const parts = [`${cores} ${cores === 1 ? 'core' : 'cores'}`, `${+j.ramGB.toFixed(1)} GB`];
   if (j.gpu) parts.push(`GPU ${Math.round(j.gpu)}%`);
   if (j.estMin) parts.push(j.estMin >= 60 ? `${+(j.estMin / 60).toFixed(1)} h` : `${j.estMin} min`);
+  if (j.needs && j.needs.length) parts.push(j.needs.join(', '));
   return parts.join(', ');
 }
 
