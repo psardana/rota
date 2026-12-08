@@ -36,13 +36,18 @@ type Service struct {
 	blockStarted map[string]bool
 	prunedAt     time.Time
 
+	// Jobs that may start but whose agent does not come for their go.
+	goSince map[int64]time.Time
+	quiet   map[int64]bool
+
 	enf enforcer // enforcer mode; off until SetEnforcer is called
 }
 
 // New makes a service over a store.
 func New(st *store.Store) *Service {
 	s := &Service{st: st, notify: notify.Send, now: time.Now,
-		warnedRisk: map[int64]string{}, toldAdvice: map[int64]string{}, blockStarted: map[string]bool{}}
+		warnedRisk: map[int64]string{}, toldAdvice: map[int64]string{}, blockStarted: map[string]bool{},
+		goSince: map[int64]time.Time{}, quiet: map[int64]bool{}}
 	st.Now = func() time.Time { return s.now() }
 	s.static = sysinfo.Static()
 	s.machine = s.static
@@ -75,7 +80,7 @@ func (s *Service) plan() (gate.Result, []model.Job, error) {
 	if err != nil {
 		return gate.Result{}, nil, err
 	}
-	return gate.Plan(gate.State{Now: s.now(), Jobs: jobs, Blocks: blocks, Machine: s.machine, Settings: set, Usage: usage}), jobs, nil
+	return gate.Plan(gate.State{Now: s.now(), Jobs: jobs, Blocks: blocks, Machine: s.machine, Settings: set, Usage: usage, Quiet: s.quiet}), jobs, nil
 }
 
 func (s *Service) event(level, kind string, jobID int64, text string, push bool) {
@@ -91,11 +96,25 @@ func (s *Service) event(level, kind string, jobID int64, text string, push bool)
 
 // Announce stores a new job. With ask set it also asks for a go at once.
 func (s *Service) Announce(j model.Job, ask bool) (Answer, error) {
+	return s.AnnounceAs(j, ask, Caller{})
+}
+
+// AnnounceAs is Announce for a known process.
+func (s *Service) AnnounceAs(j model.Job, ask bool, by Caller) (Answer, error) {
 	if err := validate(&j); err != nil {
 		return Answer{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	j.Holder = nil
+	if j.Planned && !ask {
+		// A booking outlives whoever makes it.
+		if by.PID > 0 {
+			return Answer{}, errors.New("a booking is not tied to a process yet; give --pid when the job asks to start")
+		}
+	} else if err := hold(&j, by); err != nil {
+		return Answer{}, err
+	}
 	if !j.FromHooks() {
 		if err := s.st.EnsureProject(j.Project, j.Dir); err != nil {
 			return Answer{}, err
@@ -111,6 +130,7 @@ func (s *Service) Announce(j model.Job, ask bool) (Answer, error) {
 	}
 	s.event("info", "announced", j.ID, fmt.Sprintf("%s announced, %s (%s priority).", j.Name, kind, j.Priority), false)
 	if ask {
+		s.releaseDeadLocked()
 		return s.askLocked(j.ID)
 	}
 	r, _, err := s.plan()
@@ -248,9 +268,16 @@ func validate(j *model.Job) error {
 }
 
 // Ask asks for a go. A go marks the job as running.
-func (s *Service) Ask(id int64) (Answer, error) {
+func (s *Service) Ask(id int64) (Answer, error) { return s.AskAs(id, Caller{}) }
+
+// AskAs is Ask for a known process.
+func (s *Service) AskAs(id int64, by Caller) (Answer, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.holdLocked(id, by); err != nil {
+		return Answer{}, err
+	}
+	s.releaseDeadLocked()
 	return s.askLocked(id)
 }
 
@@ -265,6 +292,8 @@ func (s *Service) askLocked(id int64) (Answer, error) {
 	if j.State != model.StateWaiting && j.State != model.StatePaused {
 		return Answer{Job: j}, fmt.Errorf("%w: job %d is %s", errBadState, id, j.State)
 	}
+	delete(s.goSince, id)
+	delete(s.quiet, id)
 	r, _, err := s.plan()
 	if err != nil {
 		return Answer{}, err
@@ -291,9 +320,15 @@ func (s *Service) askLocked(id int64) (Answer, error) {
 
 // Checkin is called by a running job now and then. It returns carry on,
 // wrap up by a time, or pause. For a job that is not running it is the same as Ask.
-func (s *Service) Checkin(id int64) (Answer, error) {
+func (s *Service) Checkin(id int64) (Answer, error) { return s.CheckinAs(id, Caller{}) }
+
+// CheckinAs is Checkin for a known process.
+func (s *Service) CheckinAs(id int64, by Caller) (Answer, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.holdLocked(id, by); err != nil {
+		return Answer{}, err
+	}
 	j, err := s.st.Job(id)
 	if err != nil {
 		return Answer{}, err
@@ -367,6 +402,7 @@ func (s *Service) finishLocked(id int64, result, note string) (Answer, error) {
 		return Answer{}, fmt.Errorf("result %q: use ok, failed or paused", result)
 	}
 	delete(s.toldAdvice, j.ID)
+	j.Holder = nil // the next run may come from another process
 	if err := s.st.SaveJob(j); err != nil {
 		return Answer{}, err
 	}
@@ -824,24 +860,22 @@ func (s *Service) noticeLocked() {
 	if err != nil {
 		return
 	}
+	s.releaseDeadLocked()
+	if jobs, err = s.st.Jobs(true); err != nil {
+		return
+	}
 	// Running jobs that stopped checking in give their share back.
 	lostAfter := time.Duration(set.LostAfterMin) * time.Minute
 	for _, j := range jobs {
-		if j.State != model.StateRunning {
-			continue
+		if j.State != model.StateRunning || j.Holder != nil && j.Holder.Work {
+			continue // a job with its own process holds on as long as that lives
 		}
 		last := j.LastCheckin
 		if last.IsZero() {
 			last = j.StartedAt
 		}
 		if now.Sub(last) > lostAfter && now.Sub(j.StartedAt) > j.Est()+lostAfter {
-			j.LastResult = "lost"
-			j.State = model.StateLost
-			if j.Repeats() {
-				j.State = model.StateWaiting
-				j.LastDoneAt = now
-			}
-			_ = s.st.SaveJob(j)
+			j = s.loseLocked(j)
 			if j.Kind == model.KindSession && j.State == model.StateLost {
 				s.cancelHeldLocked(j)
 			}
@@ -869,6 +903,7 @@ func (s *Service) noticeLocked() {
 			}
 		}
 	}
+	s.quietLocked(r, jobs, lostAfter)
 	for _, j := range jobs {
 		d := r.Decisions[j.ID]
 		// A booked slot that passed without the job asking.

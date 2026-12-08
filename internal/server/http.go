@@ -30,12 +30,13 @@ func Handler(s *Service, web fs.FS, port int) http.Handler {
 	mux.HandleFunc("POST /api/jobs", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			model.Job
+			Caller
 			Ask bool `json:"ask"`
 		}
 		if !decode(w, r, &body) {
 			return
 		}
-		a, err := s.Announce(body.Job, body.Ask)
+		a, err := s.AnnounceAs(body.Job, body.Ask, body.Caller)
 		reply(w, a, err)
 	})
 	mux.HandleFunc("GET /api/jobs/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -51,7 +52,11 @@ func Handler(s *Service, web fs.FS, port int) http.Handler {
 		if !ok {
 			return
 		}
-		a, err := s.Ask(id)
+		var by Caller
+		if r.ContentLength != 0 && !decode(w, r, &by) {
+			return
+		}
+		a, err := s.AskAs(id, by)
 		reply(w, a, err)
 	})
 	mux.HandleFunc("POST /api/jobs/{id}/checkin", func(w http.ResponseWriter, r *http.Request) {
@@ -59,7 +64,11 @@ func Handler(s *Service, web fs.FS, port int) http.Handler {
 		if !ok {
 			return
 		}
-		a, err := s.Checkin(id)
+		var by Caller
+		if r.ContentLength != 0 && !decode(w, r, &by) {
+			return
+		}
+		a, err := s.CheckinAs(id, by)
 		reply(w, a, err)
 	})
 	mux.HandleFunc("POST /api/jobs/{id}/done", func(w http.ResponseWriter, r *http.Request) {

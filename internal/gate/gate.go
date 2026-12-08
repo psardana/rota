@@ -41,6 +41,9 @@ type State struct {
 	Machine  model.Machine
 	Settings model.Settings
 	Usage    []model.UsageReading
+	// Quiet jobs may start but nobody has come for their go. They go last and
+	// hold nothing back, so a crashed agent's place in the queue blocks nobody.
+	Quiet map[int64]bool
 }
 
 // Decision is the answer for one job.
@@ -213,6 +216,7 @@ func Plan(st State) Result {
 	occurrence := map[*model.Job]int{}
 	firstReason := map[int64]string{}
 	firstBlocker := map[int64]string{}
+	quiet := func(j *model.Job) bool { return st.Quiet[j.ID] && occurrence[j] == 0 }
 	horizonEnd := now.Add(Horizon)
 
 	// Steps fall on the clock every 5 minutes, plus the exact times jobs become due.
@@ -265,6 +269,9 @@ func Plan(st State) Result {
 		}
 		sort.SliceStable(cands, func(a, b int) bool {
 			ja, jb := cands[a].j, cands[b].j
+			if quiet(ja) != quiet(jb) {
+				return quiet(jb)
+			}
 			if ja.Priority != jb.Priority {
 				return ja.Priority > jb.Priority
 			}
@@ -304,10 +311,12 @@ func Plan(st State) Result {
 			}
 			if busy == "" && kept == "" && free.fits(n) && (shadow.IsZero() || !end.After(shadow)) {
 				placed[j] = true
-				occ = append(occ, occupant{j, t, end, n})
-				free = free.sub(n)
-				for _, name := range j.Needs {
-					names[name] = append(others(names[name], j), j)
+				if !quiet(j) {
+					occ = append(occ, occupant{j, t, end, n})
+					free = free.sub(n)
+					for _, name := range j.Needs {
+						names[name] = append(others(names[name], j), j)
+					}
 				}
 				out.Runs = append(out.Runs, Run{JobID: j.ID, Next: occurrence[j], Start: t, End: end})
 				if j.Repeats() && occurrence[j] < 60 {
@@ -338,6 +347,8 @@ func Plan(st State) Result {
 				}
 			}
 			switch {
+			case quiet(j):
+				// It keeps nothing for later either.
 			case busy != "":
 				// Only the name holds it back, or holds it back too: others may
 				// use the machine meanwhile.

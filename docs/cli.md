@@ -53,6 +53,7 @@ Every `rota` command, grouped by who uses it. `rota help` prints the same list.
 | `--cron "0 2 * * *"` | Run on a five-field cron schedule. |
 | `--window 22:00-06:00[@mon,tue]` | Run only inside a daily window, optionally on some days. |
 | `--idle 10m` | Run only once the machine has been idle this long. |
+| `--pid PID` | The process that does the work, e.g. `--pid $$` in a script. The job [ends when it does](#when-a-job-dies). Also works on `ask`, `wait` and `checkin`; a booking takes it when it asks. |
 | `--ask` | Also ask for a go straight away. |
 | `--json` | Print JSON. Also works on `ask`, `checkin` and `ls`. |
 
@@ -86,9 +87,29 @@ a login token, a port, a shared database, a git lock.
 A name takes letters, digits, `.`, `_`, `:` and `-`, and needs no setting up:
 until you set a capacity, one job holds it at a time. A job gets its names with
 its go and gives them back when it says it is done or paused. A command Rota
-froze in enforcer mode keeps them, because it is still holding the thing. A job
-that is announced but gives up waiting keeps its place in the queue, so cancel
-it.
+froze in enforcer mode keeps them, because it is still holding the thing.
+
+### When a job dies
+
+A job that crashes cannot say it is done. What it held is freed anyway:
+
+| The job | Freed |
+| --- | --- |
+| Named its process with `--pid` | As soon as that process is gone, when the next job asks or within 10 seconds. While the process lives, the job keeps its names, however long it takes. |
+| Runs through `rota run --enforce` | Within about 10 seconds of the command ending, however it ended. |
+| Was announced by an agent, without `--pid` | Once the agent's process is gone and two check-ins were missed (10 minutes by default). Work the agent left running keeps its names by checking in. |
+| None of these | After 20 minutes without a check-in, but not before its estimate plus 20 minutes. |
+
+Rota remembers a process by its id and start time, so a new process with the
+same id is not mistaken for it. Holds survive a restart of the daemon, and it
+checks them again when it is back.
+
+`--pid` follows that one process. If a killed script leaves a child running, the
+child no longer counts, so name the process that really uses the thing.
+
+A job that waits with `--pid` leaves the queue when its process dies. Any other
+job that could start but does not ask for 20 minutes lets the others go first
+until it asks again.
 
 ## Enforcer mode (optional, needs pueue)
 

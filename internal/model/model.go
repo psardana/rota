@@ -128,6 +128,7 @@ type Job struct {
 	LastResult  string    `json:"lastResult,omitempty"` // ok, failed, paused, lost
 
 	Enforce *Enforcement `json:"enforce,omitempty"` // set when Rota really controls the job
+	Holder  *Holder      `json:"holder,omitempty"`  // the process an announced job lives and dies with
 }
 
 // Repeats reports whether the job comes back after it finishes.

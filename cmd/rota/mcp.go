@@ -107,6 +107,7 @@ var jobProps = map[string]any{
 	"ram":      prop("number", "Memory in GB."),
 	"gpu":      prop("number", "Percent of the GPU."),
 	"needs":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": `Named resources it must have to itself while running, e.g. ["release-login", "port:5432"].`},
+	"pid":      prop("integer", "The process that does the work, if it already runs. The job then ends when that process does, also if it crashes. Not your shell: that ends with each command."),
 	"usage":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": `Expected usage-limit spend per tool, e.g. ["claude:20"]. Only ever a warning.`},
 }
 
@@ -115,6 +116,7 @@ func withProps(extra map[string]any) map[string]any {
 	for k, v := range jobProps {
 		m[k] = v
 	}
+	delete(m, "pid") // a booking outlives whoever makes it
 	for k, v := range extra {
 		m[k] = v
 	}
@@ -122,7 +124,7 @@ func withProps(extra map[string]any) map[string]any {
 }
 
 func jobFlags(a mcpArgs, out []string) []string {
-	out = a.flags(out, "name", "project", "dir", "tool", "detail", "priority", "est", "cpu", "ram", "gpu")
+	out = a.flags(out, "name", "project", "dir", "tool", "detail", "priority", "est", "cpu", "ram", "gpu", "pid")
 	out = a.list(out, "needs", "needs")
 	return a.list(out, "usage", "usage")
 }
@@ -156,11 +158,11 @@ var mcpTools = []mcpTool{
 	},
 	{
 		Name:        "rota_checkin",
-		Description: "Call every few minutes while a job runs. CONTINUE, WRAP UP by a time, or PAUSE now.",
-		InputSchema: schema([]string{"id"}, map[string]any{"id": prop("integer", "The job id.")}),
+		Description: "Call every few minutes while a job runs. CONTINUE, WRAP UP by a time, or PAUSE now. Give pid once the work runs as a process of its own, so its slot is freed the moment that process ends.",
+		InputSchema: schema([]string{"id"}, map[string]any{"id": prop("integer", "The job id."), "pid": jobProps["pid"]}),
 		build: func(a mcpArgs) ([]string, error) {
 			id, err := a.id()
-			return []string{"checkin", id}, err
+			return a.flags([]string{"checkin", id}, "pid"), err
 		},
 	},
 	{
@@ -236,7 +238,7 @@ func verdictPrefix(code int) string {
 
 func runRota(args []string) (string, int) {
 	cmd := exec.Command(rotaBin(), args...)
-	cmd.Env = os.Environ()
+	cmd.Env = append(os.Environ(), fmt.Sprintf("%s=%d", agentEnv, os.Getppid()))
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err := cmd.Run()

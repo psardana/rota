@@ -72,6 +72,8 @@ Options for add and book:
   --needs NAME (repeat): a login, port or database only so many jobs may use at once
   --at TIME  --cron "0 2 * * *"  --window 22:00-06:00[@mon,tue]  --idle 10m
   --ask (also ask for a go)  --json
+  --pid PID: the process that does the work, e.g. --pid $$ in a script. The job
+    ends when it does, crash included. Also on ask, wait and checkin.
 
 You:
   rota status | ls [--all] | show ID | feed | open
@@ -404,6 +406,7 @@ func cmdAdd(args []string, book bool) int {
 	idle := fs.String("idle", "", "only when "+platform.The()+" has been idle this long, e.g. 10m")
 	ask := fs.Bool("ask", false, "also ask for a go")
 	asJSON := fs.Bool("json", false, "print JSON")
+	pid := pidFlag(fs)
 	var crons, windows, usages, needs multi
 	fs.Var(&needs, "needs", "a named resource it holds while running, e.g. release-login or port:5432 (can repeat)")
 	fs.Var(&crons, "cron", "repeat on this cron schedule (can repeat)")
@@ -472,10 +475,15 @@ func cmdAdd(args []string, book bool) int {
 		j.Usage = append(j.Usage, model.UsageEstimate{Tool: p[0], Pct: v})
 	}
 	var a server.Answer
+	by, err := caller(*pid)
+	if err != nil {
+		return dieUsage(err)
+	}
 	body := struct {
 		model.Job
+		server.Caller
 		Ask bool `json:"ask"`
-	}{j, *ask}
+	}{j, by, *ask}
 	if err := call("POST", "/api/jobs", body, &a); err != nil {
 		return die(err)
 	}
@@ -545,12 +553,17 @@ func verdictCode(d gate.Decision) int {
 func cmdAsk(args []string) int {
 	fs := flag.NewFlagSet("ask", flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "print JSON")
+	pid := pidFlag(fs)
 	id, err := idAndFlags(fs, args)
 	if err != nil {
 		return dieUsage(err)
 	}
+	by, err := caller(*pid)
+	if err != nil {
+		return dieUsage(err)
+	}
 	var a server.Answer
-	if err := call("POST", fmt.Sprintf("/api/jobs/%d/ask", id), nil, &a); err != nil {
+	if err := call("POST", fmt.Sprintf("/api/jobs/%d/ask", id), by, &a); err != nil {
 		return die(err)
 	}
 	if *asJSON {
@@ -565,7 +578,12 @@ func cmdWait(args []string) int {
 	fs := flag.NewFlagSet("wait", flag.ContinueOnError)
 	timeout := fs.Duration("timeout", 12*time.Hour, "give up after this long (exit 75)")
 	quiet := fs.Bool("quiet", false, "print only the final answer")
+	pid := pidFlag(fs)
 	id, err := idAndFlags(fs, args)
+	if err != nil {
+		return dieUsage(err)
+	}
+	by, err := caller(*pid)
 	if err != nil {
 		return dieUsage(err)
 	}
@@ -573,7 +591,7 @@ func cmdWait(args []string) int {
 	last := ""
 	for {
 		var a server.Answer
-		err := call("POST", fmt.Sprintf("/api/jobs/%d/ask", id), nil, &a)
+		err := call("POST", fmt.Sprintf("/api/jobs/%d/ask", id), by, &a)
 		if err != nil {
 			var ae *apiError
 			if errors.As(err, &ae) {
@@ -603,12 +621,17 @@ func cmdWait(args []string) int {
 func cmdCheckin(args []string) int {
 	fs := flag.NewFlagSet("checkin", flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "print JSON")
+	pid := pidFlag(fs)
 	id, err := idAndFlags(fs, args)
 	if err != nil {
 		return dieUsage(err)
 	}
+	by, err := caller(*pid)
+	if err != nil {
+		return dieUsage(err)
+	}
 	var a server.Answer
-	if err := call("POST", fmt.Sprintf("/api/jobs/%d/checkin", id), nil, &a); err != nil {
+	if err := call("POST", fmt.Sprintf("/api/jobs/%d/checkin", id), by, &a); err != nil {
 		return die(err)
 	}
 	if *asJSON {
@@ -751,6 +774,11 @@ func cmdShow(args []string) int {
 		fmt.Printf("  usage: about %.0f%% of %s\n", u.Pct, u.Tool)
 	}
 	fmt.Printf("  state %s, %d runs\n", j.State, j.Runs)
+	if h := j.Holder; h != nil && h.Work {
+		fmt.Printf("  ends with process %d\n", h.PID)
+	} else if h != nil {
+		fmt.Printf("  announced by the agent with process %d\n", h.PID)
+	}
 	if a.Decision.Verdict != "" {
 		fmt.Printf("  answer: %s\n", sayDecision(a.Decision))
 	}
