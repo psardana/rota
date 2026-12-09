@@ -22,3 +22,5 @@ func alive(pid int) bool {
 }
 
 func processGroup() int { return 0 }
+
+func groupAlive(int) bool { return true }
