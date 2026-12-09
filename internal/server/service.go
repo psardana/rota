@@ -39,6 +39,7 @@ type Service struct {
 	// Jobs that may start but whose agent does not come for their go.
 	goSince map[int64]time.Time
 	quiet   map[int64]bool
+	strays  map[int64]bool // jobs whose processes outside their group were reported
 
 	enf enforcer // enforcer mode; off until SetEnforcer is called
 }
@@ -47,7 +48,7 @@ type Service struct {
 func New(st *store.Store) *Service {
 	s := &Service{st: st, notify: notify.Send, now: time.Now,
 		warnedRisk: map[int64]string{}, toldAdvice: map[int64]string{}, blockStarted: map[string]bool{},
-		goSince: map[int64]time.Time{}, quiet: map[int64]bool{}}
+		goSince: map[int64]time.Time{}, quiet: map[int64]bool{}, strays: map[int64]bool{}}
 	st.Now = func() time.Time { return s.now() }
 	s.static = sysinfo.Static()
 	s.machine = s.static
@@ -109,8 +110,8 @@ func (s *Service) AnnounceAs(j model.Job, ask bool, by Caller) (Answer, error) {
 	j.Holder = nil
 	if j.Planned && !ask {
 		// A booking outlives whoever makes it.
-		if by.PID > 0 {
-			return Answer{}, errors.New("a booking is not tied to a process yet; give --pid when the job asks to start")
+		if by.PID > 0 || by.PGID > 0 {
+			return Answer{}, errors.New("a booking is not tied to a process yet; give --pid or --pgid when the job asks to start")
 		}
 	} else if err := hold(&j, by); err != nil {
 		return Answer{}, err
@@ -864,6 +865,7 @@ func (s *Service) noticeLocked() {
 	if jobs, err = s.st.Jobs(true); err != nil {
 		return
 	}
+	s.warnGroupEscapesLocked(jobs)
 	// Running jobs that stopped checking in give their share back.
 	lostAfter := time.Duration(set.LostAfterMin) * time.Minute
 	for _, j := range jobs {

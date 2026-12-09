@@ -15,14 +15,31 @@ import (
 // agentEnv carries the process that started rota mcp to the commands it runs.
 const agentEnv = "ROTA_AGENT_PID"
 
-func pidFlag(fs *flag.FlagSet) *string {
-	return fs.String("pid", "", "the process that does the work, e.g. $$ in a script; the job ends when it does")
+// holderFlags are --pid and --pgid.
+type holderFlags struct{ pid, pgid *string }
+
+func pidFlag(fs *flag.FlagSet) holderFlags {
+	return holderFlags{
+		pid:  fs.String("pid", "", "the process that does the work, e.g. $$ in a script; the job ends when it does"),
+		pgid: fs.String("pgid", "", "the process group that does the work; the job ends when every process in it has"),
+	}
 }
 
-// caller says which process is behind this command. Without --pid that is
+// caller says which process is behind this command. Without --pid or --pgid that is
 // the agent the command runs under, if there is one Rota knows. The shell
 // that ran it is no use: agents start a new one for every command.
-func caller(pid string) (server.Caller, error) {
+func caller(f holderFlags) (server.Caller, error) {
+	pid, pgid := *f.pid, *f.pgid
+	if pid != "" && pgid != "" {
+		return server.Caller{}, fmt.Errorf("give --pid or --pgid, not both")
+	}
+	if pgid != "" {
+		n, err := strconv.Atoi(pgid)
+		if err != nil || n <= 1 {
+			return server.Caller{}, fmt.Errorf("--pgid %q: give a process group id", pgid)
+		}
+		return server.Caller{PGID: n}, nil
+	}
 	if pid != "" {
 		n, err := strconv.Atoi(pid)
 		if err != nil || n <= 1 {

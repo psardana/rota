@@ -6,9 +6,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/psardana/rota/internal/enforce"
 	"github.com/psardana/rota/internal/gate"
 	"github.com/psardana/rota/internal/model"
 	"github.com/psardana/rota/internal/store"
@@ -201,5 +203,104 @@ func TestPidMustBeRunning(t *testing.T) {
 	kill()
 	if _, err := s.AnnounceAs(db("typo"), true, Caller{PID: pid}); err == nil {
 		t.Fatal("a process that is not running cannot hold anything")
+	}
+}
+
+// processGroup starts a shell in a new process group that leaves a child
+// running in the background, as a script with `cmd &` does.
+func processGroup(t *testing.T) (pgid int, killLeader, killAll func()) {
+	t.Helper()
+	cmd := exec.Command("sh", "-c", "sleep 300 & sleep 300")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pgid = cmd.Process.Pid
+	killLeader = func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }
+	killAll = func() { _ = syscall.Kill(-pgid, syscall.SIGKILL); killLeader() }
+	t.Cleanup(killAll)
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if m, _ := enforce.GroupMembers(pgid); len(m) >= 2 {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatal("the background child did not start")
+		}
+	}
+}
+
+func TestGroupHoldsUntilItsLastProcessEnds(t *testing.T) {
+	s, _ := newService(t)
+	pgid, killLeader, killAll := processGroup(t)
+	a, err := s.AnnounceAs(db("script"), true, Caller{PGID: pgid})
+	if err != nil || a.Decision.Verdict != gate.Go {
+		t.Fatalf("%+v %v", a.Decision, err)
+	}
+	// The script is killed -9, but the child it left in the background runs on.
+	killLeader()
+	b, _ := s.Announce(db("next"), true)
+	if b.Decision.Verdict != gate.Wait {
+		t.Fatalf("the background child still holds the name: %+v", b.Decision)
+	}
+	tick(s)
+	wantState(t, s, a.Job.ID, model.StateRunning)
+	killAll()
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if b, _ = s.Ask(b.Job.ID); b.Decision.Verdict == gate.Go {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("the group is empty: %+v", b.Decision)
+		}
+	}
+	wantState(t, s, a.Job.ID, model.StateLost)
+}
+
+func TestReusedGroupIDIsNotTheHolder(t *testing.T) {
+	s, _ := newService(t)
+	pgid, _, _ := processGroup(t)
+	a, _ := s.AnnounceAs(db("before the reboot"), true, Caller{PGID: pgid})
+	j, _ := s.st.Job(a.Job.ID)
+	j.Holder.Boot = "an earlier boot"
+	if err := s.st.SaveJob(j); err != nil {
+		t.Fatal(err)
+	}
+	tick(s)
+	wantState(t, s, a.Job.ID, model.StateLost)
+}
+
+func TestGroupNeedsALiveProcess(t *testing.T) {
+	s, _ := newService(t)
+	pgid, _, killAll := processGroup(t)
+	killAll()
+	if _, err := s.AnnounceAs(db("late"), true, Caller{PGID: pgid}); err == nil {
+		t.Fatal("an empty group cannot hold a job")
+	}
+	if _, err := s.AnnounceAs(db("both"), true, Caller{PID: os.Getpid(), PGID: os.Getpid()}); err == nil {
+		t.Fatal("--pid and --pgid together are refused")
+	}
+}
+
+func TestGroupEscapeIsReportedOnce(t *testing.T) {
+	s, _ := newService(t)
+	pgid, _, _ := processGroup(t)
+	a, _ := s.AnnounceAs(db("daemon"), true, Caller{PGID: pgid})
+	s.enf.procs = func() ([]enforce.Proc, error) {
+		return []enforce.Proc{
+			{PID: pgid, PPID: 1, PGID: pgid},
+			{PID: 99999, PPID: pgid, PGID: 99999, Comm: "/usr/sbin/daemonish"},
+		}, nil
+	}
+	tick(s)
+	tick(s)
+	n := 0
+	evs, _ := s.st.Events(100, 0)
+	for _, e := range evs {
+		if e.JobID == a.Job.ID && e.Kind == "escape" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("want one warning, got %d", n)
 	}
 }

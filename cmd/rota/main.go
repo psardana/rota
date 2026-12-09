@@ -57,6 +57,10 @@ Agents and scripts:
   rota wait ID [--timeout 12h]        block until the job may go
   rota checkin ID                     while running: continue (0), wrap up (10), pause (11)
   rota done ID [--failed|--paused]    say the job stopped
+  rota hold [--name NAME [options] | ID] -- COMMAND
+                                      announce, wait for the go, run COMMAND in its own
+                                      process group and hold the job until every process
+                                      in it has ended; exits with COMMAND's status
   rota cancel ID                      take the job off the list
 
 Booking the week ahead (each project books the work it already knows about):
@@ -74,6 +78,8 @@ Options for add and book:
   --ask (also ask for a go)  --json
   --pid PID: the process that does the work, e.g. --pid $$ in a script. The job
     ends when it does, crash included. Also on ask, wait and checkin.
+  --pgid PGID: the process group that does the work. The job ends when every
+    process in it has, children left in the background included.
 
 You:
   rota status | ls [--all] | show ID | feed | open
@@ -118,6 +124,8 @@ func main() {
 		code = cmdAsk(args)
 	case "wait":
 		code = cmdWait(args)
+	case "hold":
+		code = cmdHold(args)
 	case "checkin", "check-in":
 		code = cmdCheckin(args)
 	case "done", "finish":
@@ -391,100 +399,23 @@ func parseWindow(s string) (model.Trigger, error) {
 
 func cmdAdd(args []string, book bool) int {
 	fs := flag.NewFlagSet("add", flag.ContinueOnError)
-	name := fs.String("name", "", "what the job is, e.g. \"api-server: nightly tests\"")
-	project := fs.String("project", "", "the project it belongs to (default: the folder's name)")
-	plan := fs.Bool("plan", book, "a booking in the project's week plan, not an ad-hoc job")
-	tool := fs.String("tool", "script", "claude, codex, opencode, gemini or script")
-	dir := fs.String("dir", "", "the repo folder (default: current folder)")
-	detail := fs.String("detail", "", "the command or the prompt, for the dashboard")
-	prio := fs.String("priority", "normal", "low, normal, high or urgent")
-	cpu := fs.Float64("cpu", 1, "CPU cores it expects to use")
-	ram := fs.Float64("ram", 1, "memory in GB")
-	gpu := fs.Float64("gpu", 0, "percent of the GPU")
-	est := fs.String("est", "", "expected run time, e.g. 45m or 2h")
-	at := fs.String("at", "", "start no earlier than this time")
-	idle := fs.String("idle", "", "only when "+platform.The()+" has been idle this long, e.g. 10m")
+	build := jobOptions(fs, book)
 	ask := fs.Bool("ask", false, "also ask for a go")
 	asJSON := fs.Bool("json", false, "print JSON")
 	pid := pidFlag(fs)
-	var crons, windows, usages, needs multi
-	fs.Var(&needs, "needs", "a named resource it holds while running, e.g. release-login or port:5432 (can repeat)")
-	fs.Var(&crons, "cron", "repeat on this cron schedule (can repeat)")
-	fs.Var(&windows, "window", "only inside this window, e.g. 22:00-06:00 or 09:00-17:00@mon,fri (can repeat)")
-	fs.Var(&usages, "usage", "expected usage-limit spend, e.g. codex:25 (can repeat)")
 	if fs.Parse(args) != nil {
 		return exitUsage
 	}
-	now := time.Now()
-	j := model.Job{Name: *name, Tool: *tool, Detail: *detail, CPU: *cpu, RAMGB: *ram, GPU: *gpu, Project: *project, Planned: *plan}
-	if *name == "" && fs.NArg() > 0 {
-		j.Name = strings.Join(fs.Args(), " ")
-	}
-	var err error
-	if j.Priority, err = model.ParsePriority(*prio); err != nil {
+	j, err := build(strings.Join(fs.Args(), " "))
+	if err != nil {
 		return die(err)
 	}
-	j.Dir = *dir
-	if j.Dir == "" {
-		j.Dir, _ = os.Getwd()
-	}
-	if abs, err := filepath.Abs(j.Dir); err == nil {
-		j.Dir = abs
-	}
-	if *est != "" {
-		d, err := parseDuration(*est)
-		if err != nil || d <= 0 {
-			return die(fmt.Errorf("--est %q: use 45m or 2h", *est))
-		}
-		j.EstMin = int((d + time.Minute - 1) / time.Minute)
-	}
-	if *at != "" {
-		t, err := parseTime(*at, now)
-		if err != nil {
-			return die(err)
-		}
-		j.Triggers = append(j.Triggers, model.Trigger{Kind: model.TriggerAt, At: t})
-	}
-	for _, c := range crons {
-		j.Triggers = append(j.Triggers, model.Trigger{Kind: model.TriggerCron, Cron: c})
-	}
-	for _, w := range windows {
-		tr, err := parseWindow(w)
-		if err != nil {
-			return die(err)
-		}
-		j.Triggers = append(j.Triggers, tr)
-	}
-	if *idle != "" {
-		d, err := parseDuration(*idle)
-		if err != nil || d <= 0 {
-			return die(fmt.Errorf("--idle %q: use 10m", *idle))
-		}
-		j.Triggers = append(j.Triggers, model.Trigger{Kind: model.TriggerIdle, IdleMin: int(d.Minutes())})
-	}
-	j.Needs = needs.names()
-	for _, u := range usages {
-		p := strings.SplitN(u, ":", 2)
-		if len(p) != 2 {
-			return die(fmt.Errorf("--usage %q: use tool:percent, e.g. codex:25", u))
-		}
-		v, err := strconv.ParseFloat(strings.TrimSuffix(p[1], "%"), 64)
-		if err != nil {
-			return die(fmt.Errorf("--usage %q: %v", u, err))
-		}
-		j.Usage = append(j.Usage, model.UsageEstimate{Tool: p[0], Pct: v})
-	}
 	var a server.Answer
-	by, err := caller(*pid)
+	by, err := caller(pid)
 	if err != nil {
 		return dieUsage(err)
 	}
-	body := struct {
-		model.Job
-		server.Caller
-		Ask bool `json:"ask"`
-	}{j, by, *ask}
-	if err := call("POST", "/api/jobs", body, &a); err != nil {
+	if err := announce(j, by, *ask, &a); err != nil {
 		return die(err)
 	}
 	if *asJSON {
@@ -501,6 +432,101 @@ func cmdAdd(args []string, book bool) int {
 		return verdictCode(a.Decision)
 	}
 	return 0
+}
+
+func announce(j model.Job, by server.Caller, ask bool, a *server.Answer) error {
+	body := struct {
+		model.Job
+		server.Caller
+		Ask bool `json:"ask"`
+	}{j, by, ask}
+	return call("POST", "/api/jobs", body, a)
+}
+
+// jobOptions defines the options that describe a job, for add, book and hold.
+// The function it returns builds the job once the flags are parsed; name is
+// used when --name was not given.
+func jobOptions(fs *flag.FlagSet, book bool) func(name string) (model.Job, error) {
+	name := fs.String("name", "", "what the job is, e.g. \"api-server: nightly tests\"")
+	project := fs.String("project", "", "the project it belongs to (default: the folder's name)")
+	plan := fs.Bool("plan", book, "a booking in the project's week plan, not an ad-hoc job")
+	tool := fs.String("tool", "script", "claude, codex, opencode, gemini or script")
+	dir := fs.String("dir", "", "the repo folder (default: current folder)")
+	detail := fs.String("detail", "", "the command or the prompt, for the dashboard")
+	prio := fs.String("priority", "normal", "low, normal, high or urgent")
+	cpu := fs.Float64("cpu", 1, "CPU cores it expects to use")
+	ram := fs.Float64("ram", 1, "memory in GB")
+	gpu := fs.Float64("gpu", 0, "percent of the GPU")
+	est := fs.String("est", "", "expected run time, e.g. 45m or 2h")
+	at := fs.String("at", "", "start no earlier than this time")
+	idle := fs.String("idle", "", "only when "+platform.The()+" has been idle this long, e.g. 10m")
+	var crons, windows, usages, needs multi
+	fs.Var(&needs, "needs", "a named resource it holds while running, e.g. release-login or port:5432 (can repeat)")
+	fs.Var(&crons, "cron", "repeat on this cron schedule (can repeat)")
+	fs.Var(&windows, "window", "only inside this window, e.g. 22:00-06:00 or 09:00-17:00@mon,fri (can repeat)")
+	fs.Var(&usages, "usage", "expected usage-limit spend, e.g. codex:25 (can repeat)")
+	return func(fallback string) (model.Job, error) {
+		now := time.Now()
+		j := model.Job{Name: *name, Tool: *tool, Detail: *detail, CPU: *cpu, RAMGB: *ram, GPU: *gpu, Project: *project, Planned: *plan}
+		if j.Name == "" {
+			j.Name = fallback
+		}
+		var err error
+		if j.Priority, err = model.ParsePriority(*prio); err != nil {
+			return j, err
+		}
+		j.Dir = *dir
+		if j.Dir == "" {
+			j.Dir, _ = os.Getwd()
+		}
+		if abs, err := filepath.Abs(j.Dir); err == nil {
+			j.Dir = abs
+		}
+		if *est != "" {
+			d, err := parseDuration(*est)
+			if err != nil || d <= 0 {
+				return j, fmt.Errorf("--est %q: use 45m or 2h", *est)
+			}
+			j.EstMin = int((d + time.Minute - 1) / time.Minute)
+		}
+		if *at != "" {
+			t, err := parseTime(*at, now)
+			if err != nil {
+				return j, err
+			}
+			j.Triggers = append(j.Triggers, model.Trigger{Kind: model.TriggerAt, At: t})
+		}
+		for _, c := range crons {
+			j.Triggers = append(j.Triggers, model.Trigger{Kind: model.TriggerCron, Cron: c})
+		}
+		for _, w := range windows {
+			tr, err := parseWindow(w)
+			if err != nil {
+				return j, err
+			}
+			j.Triggers = append(j.Triggers, tr)
+		}
+		if *idle != "" {
+			d, err := parseDuration(*idle)
+			if err != nil || d <= 0 {
+				return j, fmt.Errorf("--idle %q: use 10m", *idle)
+			}
+			j.Triggers = append(j.Triggers, model.Trigger{Kind: model.TriggerIdle, IdleMin: int(d.Minutes())})
+		}
+		j.Needs = needs.names()
+		for _, u := range usages {
+			p := strings.SplitN(u, ":", 2)
+			if len(p) != 2 {
+				return j, fmt.Errorf("--usage %q: use tool:percent, e.g. codex:25", u)
+			}
+			v, err := strconv.ParseFloat(strings.TrimSuffix(p[1], "%"), 64)
+			if err != nil {
+				return j, fmt.Errorf("--usage %q: %v", u, err)
+			}
+			j.Usage = append(j.Usage, model.UsageEstimate{Tool: p[0], Pct: v})
+		}
+		return j, nil
+	}
 }
 
 func sayDecision(d gate.Decision) string {
@@ -558,7 +584,7 @@ func cmdAsk(args []string) int {
 	if err != nil {
 		return dieUsage(err)
 	}
-	by, err := caller(*pid)
+	by, err := caller(pid)
 	if err != nil {
 		return dieUsage(err)
 	}
@@ -583,7 +609,7 @@ func cmdWait(args []string) int {
 	if err != nil {
 		return dieUsage(err)
 	}
-	by, err := caller(*pid)
+	by, err := caller(pid)
 	if err != nil {
 		return dieUsage(err)
 	}
@@ -626,7 +652,7 @@ func cmdCheckin(args []string) int {
 	if err != nil {
 		return dieUsage(err)
 	}
-	by, err := caller(*pid)
+	by, err := caller(pid)
 	if err != nil {
 		return dieUsage(err)
 	}
@@ -774,7 +800,9 @@ func cmdShow(args []string) int {
 		fmt.Printf("  usage: about %.0f%% of %s\n", u.Pct, u.Tool)
 	}
 	fmt.Printf("  state %s, %d runs\n", j.State, j.Runs)
-	if h := j.Holder; h != nil && h.Work {
+	if h := j.Holder; h != nil && h.PGID > 0 {
+		fmt.Printf("  ends when every process in group %d has ended\n", h.PGID)
+	} else if h != nil && h.Work {
 		fmt.Printf("  ends with process %d\n", h.PID)
 	} else if h != nil {
 		fmt.Printf("  announced by the agent with process %d\n", h.PID)

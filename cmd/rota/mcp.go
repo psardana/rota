@@ -108,6 +108,7 @@ var jobProps = map[string]any{
 	"gpu":      prop("number", "Percent of the GPU."),
 	"needs":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": `Named resources it must have to itself while running, e.g. ["release-login", "port:5432"].`},
 	"pid":      prop("integer", "The process that does the work, if it already runs. The job then ends when that process does, also if it crashes. Not your shell: that ends with each command."),
+	"pgid":     prop("integer", "The process group that does the work, instead of pid. The job then ends only when every process in the group has, also children left running in the background. Simpler: run the command with `rota hold --name NAME --est 40m -- COMMAND`, which puts it in a group of its own."),
 	"usage":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": `Expected usage-limit spend per tool, e.g. ["claude:20"]. Only ever a warning.`},
 }
 
@@ -117,6 +118,7 @@ func withProps(extra map[string]any) map[string]any {
 		m[k] = v
 	}
 	delete(m, "pid") // a booking outlives whoever makes it
+	delete(m, "pgid")
 	for k, v := range extra {
 		m[k] = v
 	}
@@ -124,7 +126,7 @@ func withProps(extra map[string]any) map[string]any {
 }
 
 func jobFlags(a mcpArgs, out []string) []string {
-	out = a.flags(out, "name", "project", "dir", "tool", "detail", "priority", "est", "cpu", "ram", "gpu", "pid")
+	out = a.flags(out, "name", "project", "dir", "tool", "detail", "priority", "est", "cpu", "ram", "gpu", "pid", "pgid")
 	out = a.list(out, "needs", "needs")
 	return a.list(out, "usage", "usage")
 }
@@ -158,11 +160,11 @@ var mcpTools = []mcpTool{
 	},
 	{
 		Name:        "rota_checkin",
-		Description: "Call every few minutes while a job runs. CONTINUE, WRAP UP by a time, or PAUSE now. Give pid once the work runs as a process of its own, so its slot is freed the moment that process ends.",
-		InputSchema: schema([]string{"id"}, map[string]any{"id": prop("integer", "The job id."), "pid": jobProps["pid"]}),
+		Description: "Call every few minutes while a job runs. CONTINUE, WRAP UP by a time, or PAUSE now. Give pid (one process) or pgid (a whole process group) once the work runs on its own, so its slot is freed the moment that work ends.",
+		InputSchema: schema([]string{"id"}, map[string]any{"id": prop("integer", "The job id."), "pid": jobProps["pid"], "pgid": jobProps["pgid"]}),
 		build: func(a mcpArgs) ([]string, error) {
 			id, err := a.id()
-			return a.flags([]string{"checkin", id}, "pid"), err
+			return a.flags([]string{"checkin", id}, "pid", "pgid"), err
 		},
 	},
 	{
