@@ -271,9 +271,7 @@ login token, a dev server's port, one shared Postgres, a repo's git lock. Name
 it, and jobs that need it take turns.
 
 ```sh
-id=$(rota add --name "publish" --needs release-login --est 10m --pid $$)
-trap 'rota done "$id" 2>/dev/null || rota cancel "$id"' EXIT
-rota wait "$id" && ./release.sh
+rota hold --name "publish" --needs release-login --est 10m -- ./release.sh
 ```
 
 - A name holds **one job at a time**. To let more share it, run
@@ -281,8 +279,11 @@ rota wait "$id" && ./release.sh
 - Names are yours to choose (`port:5432`, `git:web-app`), and a job can need
   several. It starts only when it can have all of them and its CPU, memory and
   GPU.
-- **A crash frees the name.** `--pid $$` ties the job to the script: when that
-  process dies, `kill -9` included, the next job can have the name. See
+- **A crash frees the name, once the work has really stopped.** `rota hold` waits for the go,
+  runs the command in a process group of its own and keeps the name until every
+  process in that group has ended, children left in the background included,
+  `kill -9` or not. Scripts that ask by themselves can pass `--pid $$` (one
+  process) or `--pgid` (a group). See
   [when a job dies](docs/cli.md#when-a-job-dies) for agents and other cases.
 - `rota resource ls`, `rota status` and the dashboard show who has what.
 - Rota coordinates the jobs that ask. It does not check whether a port is in

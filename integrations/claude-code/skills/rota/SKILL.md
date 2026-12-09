@@ -23,6 +23,12 @@ available).
 4. When it stops, call `rota_done`: result `ok`, `failed` (with a `note`), or
    `paused` after a wrap-up or pause. Tell the user where you stopped.
 
+When the heavy part is one shell command you run yourself, you can do all of
+this in one step: `rota hold --name "web-app: e2e suite" --est 40m -- npm run e2e`.
+It waits for the go, runs the command, holds the job until every process the
+command started has ended, and says it is done. Run it in the background if it
+is long, and stop the command yourself if Rota says WRAP UP or PAUSE.
+
 ## Logins, ports and shared databases
 
 If the work uses something only one job may use at a time (a release tool's

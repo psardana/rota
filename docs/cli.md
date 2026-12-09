@@ -12,6 +12,25 @@ Every `rota` command, grouped by who uses it. `rota help` prints the same list.
 | `rota checkin ID` | While running: continue (`0`), wrap up (`10`) or pause (`11`). |
 | `rota done ID [--failed \| --paused] [--note TEXT]` | Says the job stopped. |
 | `rota cancel ID` | Takes the job off the list. |
+| `rota hold [--name NAME [options] \| ID] -- COMMAND` | Announces a job (or takes one already announced), waits for its go, runs the command in a [process group of its own](#children-in-the-background) and holds the job until every process in it has ended. Then says it is done and exits with the command's status. Takes the options of `add` and `--timeout 12h`. |
+
+### `rota hold`
+
+```sh
+rota hold --name "web-app: e2e suite" --est 40m --cpu 6 --ram 12 --needs port:3000 -- npm run e2e
+```
+
+- Exit `3` and nothing runs when Rota is not running; exit `75` when the wait
+  timed out. Otherwise the exit status is the command's.
+- The command gets the job's id in `ROTA_JOB`, so it can call
+  `rota checkin "$ROTA_JOB"` by itself. `rota hold` checks in every five
+  minutes and prints a wrap-up or pause answer, but it does not stop the
+  command.
+- Ctrl-C, `kill` and hang-ups are passed to the whole group. In a terminal, the
+  command gets the keyboard as it would without `rota hold`.
+- If the command exits but left processes running in its group, `rota hold`
+  says which and waits for them. If `rota hold` itself is killed, Rota still
+  frees the job only once the group is empty.
 
 ### Exit codes
 
@@ -54,6 +73,7 @@ Every `rota` command, grouped by who uses it. `rota help` prints the same list.
 | `--window 22:00-06:00[@mon,tue]` | Run only inside a daily window, optionally on some days. |
 | `--idle 10m` | Run only once the machine has been idle this long. |
 | `--pid PID` | The process that does the work, e.g. `--pid $$` in a script. The job [ends when it does](#when-a-job-dies). Also works on `ask`, `wait` and `checkin`; a booking takes it when it asks. |
+| `--pgid PGID` | The process group that does the work, instead of `--pid`. The job ends when every process in the group has, [children in the background](#children-in-the-background) included. Works where `--pid` does. |
 | `--ask` | Also ask for a go straight away. |
 | `--json` | Print JSON. Also works on `ask`, `checkin` and `ls`. |
 
@@ -96,6 +116,7 @@ A job that crashes cannot say it is done. What it held is freed anyway:
 | The job | Freed |
 | --- | --- |
 | Named its process with `--pid` | As soon as that process is gone, when the next job asks or within 10 seconds. While the process lives, the job keeps its names, however long it takes. |
+| Ran through `rota hold`, or named its group with `--pgid` | As soon as the last process in the group is gone, in the same way. |
 | Runs through `rota run --enforce` | Within about 10 seconds of the command ending, however it ended. |
 | Was announced by an agent, without `--pid` | Once the agent's process is gone and two check-ins were missed (10 minutes by default). Work the agent left running keeps its names by checking in. |
 | None of these | After 20 minutes without a check-in, but not before its estimate plus 20 minutes. |
@@ -104,8 +125,27 @@ Rota remembers a process by its id and start time, so a new process with the
 same id is not mistaken for it. Holds survive a restart of the daemon, and it
 checks them again when it is back.
 
-`--pid` follows that one process. If a killed script leaves a child running, the
-child no longer counts, so name the process that really uses the thing.
+### Children in the background
+
+`--pid` follows that one process. If a killed script leaves a child running
+(`server &`), the child no longer counts and the next job gets the names while
+it still runs. To count the children too, use a process group:
+
+- `rota hold … -- COMMAND` starts the command in a group of its own and ties
+  the job to it. This is the simple way, from an agent too.
+- `--pgid PGID` ties a job to a group you already have. A script's `$$` is
+  often not a group of its own: an agent's shell and the scripts it starts
+  usually share one group, and then the job would wait for the agent as well.
+  `ps -o pgid= -p $$` shows the group.
+
+Rota remembers the group's leader by its start time and the boot it was made
+in, so a later group that gets the same id is not mistaken for it.
+
+A process that leaves the group (with `setsid`, or a daemon that forks itself
+away) is not followed. When Rota sees one, it warns in the feed, and `rota hold`
+prints a warning, but the job still ends when the group is empty. A process that
+has also left its parent cannot be seen at all, so run a server that must keep
+a name as a plain child of the command, not as a daemon.
 
 A job that waits with `--pid` leaves the queue when its process dies. Any other
 job that could start but does not ask for 20 minutes lets the others go first
